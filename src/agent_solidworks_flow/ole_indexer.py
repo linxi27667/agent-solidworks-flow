@@ -17,7 +17,7 @@ from typing import Any
 SW_EXTENSIONS = {".SLDPRT": "PART", ".SLDASM": "ASSEMBLY", ".SLDDRW": "DRAWING"}
 OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 ZIP_MAGIC = b"PK\x03\x04"
-SW_COMPRESSED_MAGIC = b"\xbd\xec\xda\xcc"  # SolidWorks 2015-2026 compressed structured storage
+SW_COMP_VERSION_TAG = b"\x00\x00\x00\x04"  # Bytes [4:8] of SolidWorks 2015-2026 compressed storage
 
 # Common custom property keys embedded inside SolidWorks OLE streams (UTF-16LE or ASCII)
 KNOWN_PROP_KEYS = (
@@ -110,7 +110,7 @@ def inspect_sw_file_closed(path: Path, *, compute_sha256: bool = True) -> dict[s
 
     is_ole2 = raw_head[:8] == OLE2_MAGIC
     is_zip_opc = raw_head[:4] == ZIP_MAGIC
-    is_sw_comp = raw_head[:4] == SW_COMPRESSED_MAGIC
+    is_sw_comp = len(raw_head) >= 16 and raw_head[4:8] == SW_COMP_VERSION_TAG and stat.st_size >= 4096
     is_valid_container = is_ole2 or is_zip_opc or is_sw_comp
     if is_ole2:
         streams = _read_ole2_directory_names(raw_head)
