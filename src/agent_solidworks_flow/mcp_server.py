@@ -1,0 +1,471 @@
+"""Zero-dependency JSON-RPC 2.0 stdio MCP Server for `agent-solidworks-flow` (24 tools).
+
+Supports Claude Desktop, Claude Code, Cursor, Codex, and Antigravity without external MCP SDK deps.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .blocks import instantiate_block, list_blocks
+from .dfm_audit import audit_model_dfm
+from .env_detect import detect_host_env
+from .intent_compiler import compile_cad_from_prompt
+from .knowledge import search_api_knowledge
+from .neutral_audit import audit_dxf_file, audit_step_file, dedup_step_directory
+from .ole_indexer import index_cad_directory, inspect_sw_file_closed
+from .policy import ActionClass, AgentPolicyEngine, TrustTier
+from .runner import run_batch_steps
+from .sw_backend import SolidWorksBackend, create_backend
+from .verifier import NoFakeSuccessVerifier
+
+TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "sw_detect_env",
+        "description": "Detect local SolidWorks 2020-2026 installs, COM ProgIDs, pywin32, and headless CAD capabilities.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "sw_connect",
+        "description": "Connect to live SolidWorks COM session or deterministic mock CAD simulator.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mode": {"type": "string", "enum": ["mock", "live"], "default": "mock"},
+                "launch_if_closed": {"type": "boolean", "default": False},
+            },
+        },
+    },
+    {
+        "name": "sw_set_policy",
+        "description": "Configure AgentPolicyEngine trust tier (read_only, plan_only, assisted, autonomous) and protected dirs.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "tier": {"type": "string", "enum": ["read_only", "plan_only", "assisted", "autonomous"]},
+                "protected_directories": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["tier"],
+        },
+    },
+    {
+        "name": "sw_new_part",
+        "description": "Create a new parametric SolidWorks part with material and part number metadata.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "default": "Part1"},
+                "material": {"type": "string", "default": "Q235B"},
+            },
+        },
+    },
+    {
+        "name": "sw_open_doc",
+        "description": "Open an existing .SLDPRT/.SLDASM/.SLDDRW document silently (defaults to read_only=true).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "read_only": {"type": "boolean", "default": True},
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "sw_get_snapshot",
+        "description": "Read active document feature tree, named dimensions, custom properties, mass properties, and What's Wrong errors.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "sw_extrude_box",
+        "description": "Create a verified rectangular boss-extrude feature with No-Fake-Success mass/bbox verification.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "default": "BasePlate"},
+                "length_mm": {"type": "number"},
+                "width_mm": {"type": "number"},
+                "thickness_mm": {"type": "number"},
+                "sketch_plane": {"type": "string", "default": "Front Plane"},
+            },
+            "required": ["length_mm", "width_mm", "thickness_mm"],
+        },
+    },
+    {
+        "name": "sw_extrude_cylinder",
+        "description": "Create a verified cylindrical/ring boss-extrude feature (OD, optional ID, height).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "default": "CylinderBody"},
+                "outer_diameter_mm": {"type": "number"},
+                "height_mm": {"type": "number"},
+                "inner_diameter_mm": {"type": "number", "default": 0.0},
+            },
+            "required": ["outer_diameter_mm", "height_mm"],
+        },
+    },
+    {
+        "name": "sw_add_hole_pattern",
+        "description": "Cut verified circular holes at (x, y) millimeter coordinates with automatic rollback on invalid cut.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "default": "HolePattern1"},
+                "diameter_mm": {"type": "number"},
+                "depth_mm": {"type": "number"},
+                "positions_mm": {
+                    "type": "array",
+                    "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                },
+                "through_all": {"type": "boolean", "default": True},
+            },
+            "required": ["diameter_mm", "depth_mm", "positions_mm"],
+        },
+    },
+    {
+        "name": "sw_add_fillet",
+        "description": "Apply verified edge fillet by geometric query with auto-rollback if radius exceeds span.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "default": "CornerFillet"},
+                "radius_mm": {"type": "number"},
+                "edge_query": {"type": "string", "default": "outer_vertical"},
+            },
+            "required": ["radius_mm"],
+        },
+    },
+    {
+        "name": "sw_add_sheet_metal_flange",
+        "description": "Add a verified sheet-metal edge flange with K-factor and bend radius constraints.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "default": "EdgeFlange1"},
+                "flange_length_mm": {"type": "number"},
+                "thickness_mm": {"type": "number"},
+                "bend_radius_mm": {"type": "number"},
+                "angle_deg": {"type": "number", "default": 90.0},
+                "k_factor": {"type": "number", "default": 0.44},
+            },
+            "required": ["flange_length_mm", "thickness_mm", "bend_radius_mm"],
+        },
+    },
+    {
+        "name": "sw_set_dimension",
+        "description": "Parametrically update a named driving dimension (e.g., length@BasePlate) and verify rebuild.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dim_name": {"type": "string"},
+                "value_mm": {"type": "number"},
+            },
+            "required": ["dim_name", "value_mm"],
+        },
+    },
+    {
+        "name": "sw_set_custom_properties",
+        "description": "Update SolidWorks custom metadata properties (Material, PartNo, Thickness, etc.).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"properties": {"type": "object"}},
+            "required": ["properties"],
+        },
+    },
+    {
+        "name": "sw_check_interference",
+        "description": "Run interference detection and rebuild error diagnostics on the active model.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "sw_dfm_audit",
+        "description": "Run mechanical DFM & metadata compliance rules (rebuild errors, metadata, wall thickness, bend radius, hole-to-edge).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "min_wall_thickness_mm": {"type": "number", "default": 1.5},
+            },
+        },
+    },
+    {
+        "name": "sw_export",
+        "description": "Export active model to neutral format (STEP, DXF, PDF, STL).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "output_path": {"type": "string"},
+                "fmt": {"type": "string"},
+            },
+            "required": ["output_path"],
+        },
+    },
+    {
+        "name": "sw_capture_viewport",
+        "description": "Capture an isometric/orthographic viewport image for multimodal visual inspection.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "output_path": {"type": "string"},
+                "view": {"type": "string", "default": "Isometric"},
+            },
+            "required": ["output_path"],
+        },
+    },
+    {
+        "name": "sw_ole_index",
+        "description": "Closed-file OLE2 indexer: scan a directory of .SLDPRT/.SLDASM/.SLDDRW without launching SolidWorks.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "root_dir": {"type": "string"},
+                "recursive": {"type": "boolean", "default": True},
+            },
+            "required": ["root_dir"],
+        },
+    },
+    {
+        "name": "sw_audit_step",
+        "description": "Headless ISO-10303-21 STEP parser: extract schema, B-Rep counts, bounding box, and geometry fingerprint.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "sw_dedup_step",
+        "description": "Scan a directory of STEP files to detect geometrically identical duplicate part numbers.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "root_dir": {"type": "string"},
+                "recursive": {"type": "boolean", "default": True},
+            },
+            "required": ["root_dir"],
+        },
+    },
+    {
+        "name": "sw_audit_dxf",
+        "description": "Headless DXF parser: extract 2D sheet bbox, total laser cut length, pierce count, and hole diameters.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "sw_blocks_list",
+        "description": "List all parametric mechanical component templates (plate, flange, L-bracket, gusset, clevis, collar, etc.).",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "sw_design_prompt",
+        "description": "Compile a natural language mechanical prompt into verified parametric CAD model, DFM report, STEP/DXF, VBA macro, and CadQuery script.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prompt": {"type": "string"},
+                "part_name": {"type": "string", "default": "compiled_part_v1"},
+                "out_dir": {"type": "string"},
+            },
+            "required": ["prompt"],
+        },
+    },
+    {
+        "name": "sw_api_docs",
+        "description": "Search curated SolidWorks 2020-2026 COM API signatures, unit rules, and gotchas to prevent hallucinations.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "default": ""},
+                "limit": {"type": "integer", "default": 6},
+            },
+        },
+    },
+]
+
+
+class SolidWorksMcpRuntime:
+    """Stateful MCP tool dispatcher sharing one SolidWorks backend session and policy engine."""
+
+    def __init__(self, *, mode: str = "mock") -> None:
+        self.backend: SolidWorksBackend = create_backend(mode=mode)
+        self.policy = AgentPolicyEngine(tier=TrustTier.ASSISTED)
+
+    def _check_policy(self, name: str, a_class: ActionClass, target_path: str | None = None) -> None:
+        decision = self.policy.evaluate(name, a_class, target_path=target_path)
+        if not decision.allowed:
+            raise PermissionError(decision.reason)
+
+    def dispatch(self, tool_name: str, args: dict[str, Any]) -> Any:
+        if tool_name == "sw_detect_env":
+            return detect_host_env()
+        if tool_name == "sw_connect":
+            mode = str(args.get("mode", "mock"))
+            self.backend = create_backend(mode=mode)
+            return self.backend.connect(launch_if_closed=bool(args.get("launch_if_closed", False)))
+        if tool_name == "sw_set_policy":
+            self.policy.tier = TrustTier(str(args["tier"]))
+            if "protected_directories" in args:
+                self.policy.protected_directories = [str(p) for p in args["protected_directories"]]
+            return {"tier": self.policy.tier.value, "protected_directories": self.policy.protected_directories}
+        if tool_name == "sw_new_part":
+            self._check_policy(tool_name, ActionClass.MODEL_MUTATION)
+            return self.backend.new_part(
+                name=str(args.get("name", "Part1")),
+                material=str(args.get("material", "Q235B")),
+            ).to_dict()
+        if tool_name == "sw_open_doc":
+            return self.backend.open_document(
+                str(args["path"]), read_only=bool(args.get("read_only", True))
+            ).to_dict()
+        if tool_name == "sw_get_snapshot":
+            return self.backend.get_snapshot().to_dict()
+        if tool_name in (
+            "sw_extrude_box",
+            "sw_extrude_cylinder",
+            "sw_add_hole_pattern",
+            "sw_add_fillet",
+            "sw_add_sheet_metal_flange",
+            "sw_set_dimension",
+            "sw_set_custom_properties",
+        ):
+            self._check_policy(tool_name, ActionClass.MODEL_MUTATION)
+            verifier = NoFakeSuccessVerifier(self.backend)
+            method_name = tool_name.removeprefix("sw_")
+            method = getattr(self.backend, method_name)
+            call_args = dict(args)
+            if method_name == "add_hole_pattern":
+                call_args["positions_mm"] = [(float(p[0]), float(p[1])) for p in call_args["positions_mm"]]
+            return verifier.execute_verified(
+                label=tool_name,
+                mutate_fn=lambda: method(**call_args),
+                expect_geometry_change=(method_name != "set_custom_properties"),
+                auto_rollback=True,
+            )
+        if tool_name == "sw_check_interference":
+            return self.backend.check_interference()
+        if tool_name == "sw_dfm_audit":
+            return audit_model_dfm(
+                self.backend.get_snapshot(),
+                min_wall_thickness_mm=float(args.get("min_wall_thickness_mm", 1.5)),
+            )
+        if tool_name == "sw_export":
+            self._check_policy(tool_name, ActionClass.EXPORT, target_path=str(args["output_path"]))
+            return self.backend.export_file(str(args["output_path"]), fmt=args.get("fmt"))
+        if tool_name == "sw_capture_viewport":
+            self._check_policy(tool_name, ActionClass.EXPORT, target_path=str(args["output_path"]))
+            return self.backend.capture_viewport(
+                str(args["output_path"]), view=str(args.get("view", "Isometric"))
+            )
+        if tool_name == "sw_ole_index":
+            target = Path(str(args["root_dir"]))
+            if target.is_file():
+                return inspect_sw_file_closed(target)
+            return index_cad_directory(target, recursive=bool(args.get("recursive", True)))
+        if tool_name == "sw_audit_step":
+            return audit_step_file(str(args["path"]))
+        if tool_name == "sw_dedup_step":
+            return dedup_step_directory(str(args["root_dir"]), recursive=bool(args.get("recursive", True)))
+        if tool_name == "sw_audit_dxf":
+            return audit_dxf_file(str(args["path"]))
+        if tool_name == "sw_blocks_list":
+            return {"blocks": list_blocks()}
+        if tool_name == "sw_design_prompt":
+            return compile_cad_from_prompt(
+                str(args["prompt"]),
+                part_name=str(args.get("part_name", "compiled_part_v1")),
+                out_dir=args.get("out_dir"),
+            )
+        if tool_name == "sw_api_docs":
+            return {"entries": search_api_knowledge(str(args.get("query", "")), limit=int(args.get("limit", 6)))}
+        if tool_name == "sw_batch":
+            return run_batch_steps(
+                self.backend,
+                list(args.get("steps", [])),
+                policy=self.policy,
+                dry_run=bool(args.get("dry_run", False)),
+            )
+        if tool_name == "sw_block_instantiate":
+            return instantiate_block(
+                str(args["block_id"]),
+                args.get("overrides"),
+                part_name=args.get("part_name"),
+            )
+        raise KeyError(f"Unknown MCP tool: {tool_name}")
+
+
+def handle_jsonrpc_message(
+    msg: dict[str, Any],
+    runtime: SolidWorksMcpRuntime,
+) -> dict[str, Any] | None:
+    """Process one JSON-RPC 2.0 MCP message and return response dict (or None for notifications)."""
+    method = msg.get("method")
+    msg_id = msg.get("id")
+    params = msg.get("params") or {}
+
+    if method == "notifications/initialized":
+        return None
+    if method == "initialize":
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "agent-solidworks-flow", "version": __version__},
+            },
+        }
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": TOOLS}}
+    if method == "tools/call":
+        tool_name = str(params.get("name", ""))
+        tool_args = dict(params.get("arguments") or {})
+        try:
+            res = runtime.dispatch(tool_name, tool_args)
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {
+                    "content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False, indent=2)}],
+                    "isError": False,
+                },
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "result": {
+                    "content": [
+                        {"type": "text", "text": json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)}
+                    ],
+                    "isError": True,
+                },
+            }
+    return {
+        "jsonrpc": "2.0",
+        "id": msg_id,
+        "error": {"code": -32601, "message": f"Method not found: {method}"},
+    }
+
+
+def serve_stdio(*, mode: str = "mock") -> None:
+    """Run line-delimited JSON-RPC stdio MCP server loop."""
+    runtime = SolidWorksMcpRuntime(mode=mode)
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        resp = handle_jsonrpc_message(msg, runtime)
+        if resp is not None:
+            sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            sys.stdout.flush()
