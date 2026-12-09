@@ -625,6 +625,49 @@ class LiveSolidWorksBackend(SolidWorksBackend):
         self._worker = STAComWorker(default_timeout_s=timeout_s)
         self._sw_app: Any = None
 
+    @staticmethod
+    def _invoke_zero(obj: Any, method_name: str) -> Any:
+        import pythoncom
+
+        dispid = obj._oleobj_.GetIDsOfNames(method_name)
+        return obj._oleobj_.Invoke(dispid, 0, pythoncom.DISPATCH_METHOD, True)
+
+    @staticmethod
+    def _select_ref_plane(doc: Any, plane_name: str = "Front Plane") -> bool:
+        """Select a reference plane language-agnostically via RefPlane feature traversal."""
+        aliases = {
+            "front plane": ("front plane", "前视基准面"),
+            "top plane": ("top plane", "上视基准面"),
+            "right plane": ("right plane", "右视基准面"),
+        }
+        want = aliases.get(plane_name.lower(), (plane_name.lower(),))
+        feat = doc.FirstFeature
+        first_plane = None
+        while feat is not None:
+            if str(feat.GetTypeName2) == "RefPlane":
+                if first_plane is None:
+                    first_plane = feat
+                if str(feat.Name).lower() in want:
+                    return bool(feat.Select2(False, 0))
+            feat = feat.GetNextFeature
+        if first_plane is not None:
+            return bool(first_plane.Select2(False, 0))
+        return False
+
+    @staticmethod
+    def _resolve_part_template(app: Any, template_path: str | None) -> str:
+        if template_path and Path(template_path).is_file():
+            return template_path
+        pref = str(app.GetUserPreferenceStringValue(8) or "").strip()
+        if pref and Path(pref).is_file():
+            return pref
+        for root in (Path(r"C:\ProgramData\SOLIDWORKS"),):
+            if root.exists():
+                hits = sorted(root.rglob("*.prtdot"))
+                if hits:
+                    return str(hits[-1])
+        return pref
+
     def _require_app(self) -> Any:
         if self._sw_app is None:
             self.connect(launch_if_closed=False)
@@ -651,8 +694,9 @@ class LiveSolidWorksBackend(SolidWorksBackend):
                     ) from exc
                 app = win32com.client.Dispatch("SldWorks.Application")
                 app.Visible = True
+                app.UserControl = True
             self._sw_app = app
-            rev = str(app.RevisionNumber())
+            rev = str(app.RevisionNumber)
             return {
                 "backend": self.backend_name,
                 "connected": True,
@@ -663,9 +707,9 @@ class LiveSolidWorksBackend(SolidWorksBackend):
         return self._worker.call("connect", _do)
 
     def _extract_snapshot_on_sta(self, doc: Any) -> ModelSnapshot:
-        title = str(doc.GetTitle())
-        path = str(doc.GetPathName() or "")
-        doc_type_int = int(doc.GetType())
+        title = str(doc.GetTitle)
+        path = str(doc.GetPathName or "")
+        doc_type_int = int(doc.GetType)
         doc_type = {1: "PART", 2: "ASSEMBLY", 3: "DRAWING"}.get(doc_type_int, "PART")
 
         features: list[FeatureInfo] = []
@@ -676,7 +720,7 @@ class LiveSolidWorksBackend(SolidWorksBackend):
         while feat is not None:
             try:
                 fname = str(feat.Name)
-                ftype = str(feat.GetTypeName2())
+                ftype = str(feat.GetTypeName2)
                 err_code = int(feat.GetErrorCode2(True)) if hasattr(feat, "GetErrorCode2") else 0
                 features.append(FeatureInfo(name=fname, feature_type=ftype, error_code=err_code))
                 if err_code != 0:
@@ -703,7 +747,7 @@ class LiveSolidWorksBackend(SolidWorksBackend):
         custom_props: dict[str, str] = {}
         try:
             cpm = doc.Extension.CustomPropertyManager("")
-            names = cpm.GetNames()
+            names = cpm.GetNames
             if names:
                 for prop_name in names:
                     res = cpm.Get4(prop_name, False)
@@ -715,7 +759,7 @@ class LiveSolidWorksBackend(SolidWorksBackend):
         mass_props = MassProperties()
         if doc_type in ("PART", "ASSEMBLY"):
             try:
-                mp = doc.Extension.CreateMassProperty2()
+                mp = doc.Extension.CreateMassProperty2
                 if mp is not None:
                     mp.UseSystemUnits = True
                     vol_m3 = float(mp.Volume)
@@ -760,7 +804,7 @@ class LiveSolidWorksBackend(SolidWorksBackend):
     ) -> ModelSnapshot:
         def _do() -> ModelSnapshot:
             app = self._require_app()
-            tpl = template_path or str(app.GetUserPreferenceStringValue(8))  # swDefaultTemplatePart
+            tpl = self._resolve_part_template(app, template_path)
             doc = app.NewDocument(tpl, 0, 0, 0)
             if doc is None:
                 raise ComWorkerError("NEW_PART_FAILED", f"Failed to create part from template: {tpl}")
@@ -776,12 +820,17 @@ class LiveSolidWorksBackend(SolidWorksBackend):
 
     def open_document(self, path: str, *, read_only: bool = True) -> ModelSnapshot:
         def _do() -> ModelSnapshot:
+            import pythoncom
+            import win32com.client
+
             app = self._require_app()
             p = Path(path).resolve()
             ext = p.suffix.upper()
             doc_type = {".SLDPRT": 1, ".SLDASM": 2, ".SLDDRW": 3}.get(ext, 1)
             options = 1 | (2 if read_only else 0)  # swOpenDocOptions_Silent | ReadOnly
-            doc = app.OpenDoc6(str(p), doc_type, options, "", 0, 0)
+            errs = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            doc = app.OpenDoc6(str(p), doc_type, options, "", errs, warns)
             if doc is None:
                 raise ComWorkerError("OPEN_DOC_FAILED", f"Could not open document: {p}")
             return self._extract_snapshot_on_sta(doc)
@@ -802,17 +851,14 @@ class LiveSolidWorksBackend(SolidWorksBackend):
     ) -> ModelSnapshot:
         def _do() -> ModelSnapshot:
             doc = self._active_doc()
-            ok = doc.Extension.SelectByID2(sketch_plane, "PLANE", 0, 0, 0, False, 0, None, 0)
-            if not ok:
-                doc.Extension.SelectByID2("前视基准面", "PLANE", 0, 0, 0, False, 0, None, 0)
+            self._select_ref_plane(doc, sketch_plane)
             sm = doc.SketchManager
             sm.InsertSketch(True)
             hx = (length_mm / 1000.0) / 2.0
             hy = (width_mm / 1000.0) / 2.0
             sm.CreateCenterRectangle(0.0, 0.0, 0.0, hx, hy, 0.0)
-            sm.InsertSketch(True)
             feat = doc.FeatureManager.FeatureExtrusion2(
-                True, False, False, 0, 0, thickness_mm / 1000.0, 0.0,
+                True, False, False, 6, 0, thickness_mm / 1000.0, 0.0,
                 False, False, False, False, 0.0, 0.0,
                 False, False, False, False, True, True, True, 0, 0.0, False,
             )
@@ -836,17 +882,14 @@ class LiveSolidWorksBackend(SolidWorksBackend):
     ) -> ModelSnapshot:
         def _do() -> ModelSnapshot:
             doc = self._active_doc()
-            ok = doc.Extension.SelectByID2("Front Plane", "PLANE", 0, 0, 0, False, 0, None, 0)
-            if not ok:
-                doc.Extension.SelectByID2("前视基准面", "PLANE", 0, 0, 0, False, 0, None, 0)
+            self._select_ref_plane(doc, "Front Plane")
             sm = doc.SketchManager
             sm.InsertSketch(True)
             sm.CreateCircleByRadius(0.0, 0.0, 0.0, (outer_diameter_mm / 1000.0) / 2.0)
             if inner_diameter_mm > 0:
                 sm.CreateCircleByRadius(0.0, 0.0, 0.0, (inner_diameter_mm / 1000.0) / 2.0)
-            sm.InsertSketch(True)
             feat = doc.FeatureManager.FeatureExtrusion2(
-                True, False, False, 0, 0, height_mm / 1000.0, 0.0,
+                True, False, False, 6, 0, height_mm / 1000.0, 0.0,
                 False, False, False, False, 0.0, 0.0,
                 False, False, False, False, True, True, True, 0, 0.0, False,
             )
@@ -871,20 +914,17 @@ class LiveSolidWorksBackend(SolidWorksBackend):
     ) -> ModelSnapshot:
         def _do() -> ModelSnapshot:
             doc = self._active_doc()
-            ok = doc.Extension.SelectByID2("Front Plane", "PLANE", 0, 0, 0, False, 0, None, 0)
-            if not ok:
-                doc.Extension.SelectByID2("前视基准面", "PLANE", 0, 0, 0, False, 0, None, 0)
+            self._select_ref_plane(doc, "Front Plane")
             sm = doc.SketchManager
             sm.InsertSketch(True)
             r_m = (diameter_mm / 1000.0) / 2.0
             for x_mm, y_mm in positions_mm:
                 sm.CreateCircleByRadius(x_mm / 1000.0, y_mm / 1000.0, 0.0, r_m)
-            sm.InsertSketch(True)
             end_cond = 1 if through_all else 0  # swEndCondThroughAll vs Blind
-            feat = doc.FeatureManager.FeatureCut4(
-                True, False, False, end_cond, 0, depth_mm / 1000.0, 0.0,
+            feat = doc.FeatureManager.FeatureCut3(
+                not through_all, False, False, end_cond, end_cond, depth_mm / 1000.0, depth_mm / 1000.0,
                 False, False, False, False, 0.0, 0.0,
-                False, False, False, False, False, True, True, True, True, False, 0, 0.0, False, False,
+                False, False, False, False, False, True, True, True, True, False, 0, 0.0, False,
             )
             if feat is not None and name:
                 try:
@@ -943,28 +983,35 @@ class LiveSolidWorksBackend(SolidWorksBackend):
     def check_interference(self) -> dict[str, Any]:
         def _do() -> dict[str, Any]:
             doc = self._active_doc()
-            if int(doc.GetType()) != 2:
-                return {"doc_name": str(doc.GetTitle()), "interference_count": 0, "interferences": []}
+            if int(doc.GetType) != 2:
+                return {"doc_name": str(doc.GetTitle), "interference_count": 0, "interferences": []}
             mgr = doc.InterferenceDetectionManager
             mgr.TreatCoincidenceAsInterference = False
-            results = mgr.GetInterferences()
+            results = mgr.GetInterferences
             items = []
             if results:
                 for it in results:
                     items.append({"volume_mm3": round(float(it.Volume) * 1e9, 3)})
-            mgr.Done()
-            return {"doc_name": str(doc.GetTitle()), "interference_count": len(items), "interferences": items}
+            self._invoke_zero(mgr, "Done")
+            return {"doc_name": str(doc.GetTitle), "interference_count": len(items), "interferences": items}
 
         return self._worker.call("check_interference", _do, timeout_s=30.0)
 
     def export_file(self, output_path: str, *, fmt: str | None = None) -> dict[str, Any]:
         def _do() -> dict[str, Any]:
+            import pythoncom
+            import win32com.client
+
             doc = self._active_doc()
             out = Path(output_path).resolve()
             out.parent.mkdir(parents=True, exist_ok=True)
-            ok = bool(doc.Extension.SaveAs3(str(out), 0, 2, None, None, 0, 0))
+            null_disp = win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
+            errs = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            warns = win32com.client.VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            options = 1 if out.suffix.upper() in (".SLDPRT", ".SLDASM", ".SLDDRW") else 2
+            ok = bool(doc.Extension.SaveAs3(str(out), 0, options, null_disp, null_disp, errs, warns))
             if not ok or not out.exists():
-                raise ComWorkerError("EXPORT_FAILED", f"SolidWorks failed to export '{out}'.")
+                raise ComWorkerError("EXPORT_FAILED", f"SolidWorks failed to export '{out}' (errs={errs.value}).")
             return {
                 "exported": True,
                 "path": str(out),
@@ -980,11 +1027,13 @@ class LiveSolidWorksBackend(SolidWorksBackend):
             out = Path(output_path).resolve()
             out.parent.mkdir(parents=True, exist_ok=True)
             try:
+                doc.ActiveView.DisplayMode = 5  # swViewDisplayMode_ShadedWithEdges
                 doc.ShowNamedView2(f"*{view}", -1)
-                doc.ViewZoomtofit2()
+                self._invoke_zero(doc, "ViewZoomtofit2")
+                self._invoke_zero(doc, "GraphicsRedraw2")
             except Exception:
                 pass
-            ok = bool(doc.SaveBMP(str(out), 1280, 720))
+            ok = bool(doc.SaveBMP(str(out), 1600, 1000))
             if not ok:
                 raise ComWorkerError("VIEWPORT_CAPTURE_FAILED", f"Failed to capture viewport to {out}")
             return {"captured": True, "path": str(out), "view": view, "size_bytes": out.stat().st_size}

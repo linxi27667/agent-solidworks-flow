@@ -16,6 +16,7 @@ from typing import Any
 
 SW_EXTENSIONS = {".SLDPRT": "PART", ".SLDASM": "ASSEMBLY", ".SLDDRW": "DRAWING"}
 OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+ZIP_MAGIC = b"PK\x03\x04"
 
 # Common custom property keys embedded inside SolidWorks OLE streams (UTF-16LE or ASCII)
 KNOWN_PROP_KEYS = (
@@ -107,7 +108,9 @@ def inspect_sw_file_closed(path: Path, *, compute_sha256: bool = True) -> dict[s
             sha256_hex = h.hexdigest()
 
     is_ole2 = raw_head[:8] == OLE2_MAGIC
-    streams = _read_ole2_directory_names(raw_head) if is_ole2 else []
+    is_zip_opc = raw_head[:4] == ZIP_MAGIC
+    is_valid_container = is_ole2 or is_zip_opc
+    streams = _read_ole2_directory_names(raw_head) if is_ole2 else (["ZIP_OPC_CONTAINER"] if is_zip_opc else [])
     hints = _extract_sw_hints_from_bytes(raw_head)
 
     return {
@@ -118,7 +121,8 @@ def inspect_sw_file_closed(path: Path, *, compute_sha256: bool = True) -> dict[s
         "size_bytes": stat.st_size,
         "mtime_epoch": int(stat.st_mtime),
         "sha256": sha256_hex,
-        "is_ole2_valid": is_ole2,
+        "is_ole2_valid": is_valid_container,
+        "container_format": "OLE2_CFBF" if is_ole2 else ("SW_ZIP_OPC" if is_zip_opc else "INVALID"),
         "ole_streams": streams[:20],
         "sw_version_hint": hints["sw_version_hint"],
         "extracted_properties": hints["extracted_properties"],
