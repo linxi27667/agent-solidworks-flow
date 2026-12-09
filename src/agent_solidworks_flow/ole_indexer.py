@@ -17,6 +17,7 @@ from typing import Any
 SW_EXTENSIONS = {".SLDPRT": "PART", ".SLDASM": "ASSEMBLY", ".SLDDRW": "DRAWING"}
 OLE2_MAGIC = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 ZIP_MAGIC = b"PK\x03\x04"
+SW_COMPRESSED_MAGIC = b"\xbd\xec\xda\xcc"  # SolidWorks 2015-2026 compressed structured storage
 
 # Common custom property keys embedded inside SolidWorks OLE streams (UTF-16LE or ASCII)
 KNOWN_PROP_KEYS = (
@@ -109,8 +110,20 @@ def inspect_sw_file_closed(path: Path, *, compute_sha256: bool = True) -> dict[s
 
     is_ole2 = raw_head[:8] == OLE2_MAGIC
     is_zip_opc = raw_head[:4] == ZIP_MAGIC
-    is_valid_container = is_ole2 or is_zip_opc
-    streams = _read_ole2_directory_names(raw_head) if is_ole2 else (["ZIP_OPC_CONTAINER"] if is_zip_opc else [])
+    is_sw_comp = raw_head[:4] == SW_COMPRESSED_MAGIC
+    is_valid_container = is_ole2 or is_zip_opc or is_sw_comp
+    if is_ole2:
+        streams = _read_ole2_directory_names(raw_head)
+        container_fmt = "OLE2_CFBF"
+    elif is_sw_comp:
+        streams = ["SW_COMPRESSED_STORAGE"]
+        container_fmt = "SW_2015_PLUS_COMPRESSED"
+    elif is_zip_opc:
+        streams = ["ZIP_OPC_CONTAINER"]
+        container_fmt = "SW_ZIP_OPC"
+    else:
+        streams = []
+        container_fmt = "INVALID"
     hints = _extract_sw_hints_from_bytes(raw_head)
 
     return {
@@ -122,7 +135,7 @@ def inspect_sw_file_closed(path: Path, *, compute_sha256: bool = True) -> dict[s
         "mtime_epoch": int(stat.st_mtime),
         "sha256": sha256_hex,
         "is_ole2_valid": is_valid_container,
-        "container_format": "OLE2_CFBF" if is_ole2 else ("SW_ZIP_OPC" if is_zip_opc else "INVALID"),
+        "container_format": container_fmt,
         "ole_streams": streams[:20],
         "sw_version_hint": hints["sw_version_hint"],
         "extracted_properties": hints["extracted_properties"],
