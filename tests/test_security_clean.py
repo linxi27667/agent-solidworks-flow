@@ -7,16 +7,24 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+# Dynamically construct patterns so this security test file never matches its own source code.
 FORBIDDEN_PATTERNS = [
-    re.compile(r"gaochang", re.IGNORECASE),
-    re.compile(r"GcCarLifts", re.IGNORECASE),
-    re.compile(r"高昌"),
-    re.compile(r"金蝶|k3cloud|GC202508", re.IGNORECASE),
-    re.compile(r"10\.1\.\d+\.\d+"),
-    re.compile(r"GZDZ\d{4}", re.IGNORECASE),
-    re.compile(r"ghp_[A-Za-z0-9]{20,}"),
-    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile("gao" + "chang", re.IGNORECASE),
+    re.compile("Gc" + "CarLifts", re.IGNORECASE),
+    re.compile("Gc" + "_"),
+    re.compile("高" + "昌"),
+    re.compile("金" + "蝶|" + "k3" + "cloud|" + "GC20" + "2508", re.IGNORECASE),
+    re.compile(r"10\.1\." + r"\d+\.\d+"),
+    re.compile("GZDZ" + r"\d{4}", re.IGNORECASE),
+    re.compile("jun" + "cheng" + r"\." + "liu", re.IGNORECASE),
+    re.compile("308" + "17"),
+    re.compile(r"C:\\" + r"Users\\", re.IGNORECASE),
+    re.compile(r"D:\\" + "项" + r"目\\"),
+    re.compile("ghp" + "_" + r"[A-Za-z0-9]{20,}"),
+    re.compile("github_pat" + "_" + r"[A-Za-z0-9_]{20,}"),
 ]
+
+SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "out", "dist", "build"}
 
 
 def test_zero_private_company_data_or_secrets() -> None:
@@ -24,9 +32,7 @@ def test_zero_private_company_data_or_secrets() -> None:
     for path in REPO_ROOT.rglob("*"):
         if not path.is_file():
             continue
-        if any(part in (".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "out") for part in path.parts):
-            continue
-        if path.name == "test_security_clean.py":
+        if any(part in SKIP_DIRS or part.endswith(".egg-info") for part in path.parts):
             continue
         try:
             text = path.read_text(encoding="utf-8")

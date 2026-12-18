@@ -12,9 +12,9 @@ from agent_solidworks_flow.knowledge import search_api_knowledge
 from agent_solidworks_flow.mcp_server import TOOLS, SolidWorksMcpRuntime, handle_jsonrpc_message
 
 
-def test_all_eight_parametric_blocks_instantiate_cleanly() -> None:
+def test_all_ten_parametric_blocks_instantiate_cleanly() -> None:
     blocks = list_blocks()
-    assert len(blocks) == 8
+    assert len(blocks) == 10
     for b in blocks:
         out = instantiate_block(b["block_id"], part_name=f"test_{b['block_id']}")
         assert len(out["steps"]) >= 3
@@ -54,7 +54,7 @@ def test_mcp_jsonrpc_lifecycle_and_modeling_roundtrip() -> None:
 
     list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, rt)
     assert list_resp is not None
-    assert len(list_resp["result"]["tools"]) == len(TOOLS) == 24
+    assert len(list_resp["result"]["tools"]) == len(TOOLS) == 27
 
     r1 = handle_jsonrpc_message(
         {

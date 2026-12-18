@@ -1,6 +1,6 @@
 [project]
 name = "agent-solidworks-flow"
-version = "0.1.0"
+version = "0.2.0"
 description = "Unified AI Agent CLI & MCP platform for SolidWorks 2020-2026: STA COM worker with modal dialog guards, No-Fake-Success verification & undo rollback, closed-file OLE indexer, headless STEP/DXF audit & dedup, parametric mechanical blocks, DFM rules, and intent compiler."
 readme = "README.md"
 license = { text = "MIT" }

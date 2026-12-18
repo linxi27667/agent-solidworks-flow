@@ -1,4 +1,4 @@
-"""Zero-dependency JSON-RPC 2.0 stdio MCP Server for `agent-solidworks-flow` (24 tools).
+"""Zero-dependency JSON-RPC 2.0 stdio MCP Server for `agent-solidworks-flow` (27 tools).
 
 Supports Claude Desktop, Claude Code, Cursor, Codex, and Antigravity without external MCP SDK deps.
 """
@@ -12,11 +12,18 @@ from typing import Any
 
 from . import __version__
 from .blocks import instantiate_block, list_blocks
-from .dfm_audit import audit_model_dfm
+from .dfm_audit import VALID_DFM_PROCESSES, audit_model_dfm
+from .eda_bridge import compile_eda_enclosure
 from .env_detect import detect_host_env
 from .intent_compiler import compile_cad_from_prompt
 from .knowledge import search_api_knowledge
-from .neutral_audit import audit_dxf_file, audit_step_file, dedup_step_directory
+from .neutral_audit import (
+    audit_assembly_clearance,
+    audit_bom_consistency,
+    audit_dxf_file,
+    audit_step_file,
+    dedup_step_directory,
+)
 from .ole_indexer import index_cad_directory, inspect_sw_file_closed
 from .policy import ActionClass, AgentPolicyEngine, TrustTier
 from .runner import run_batch_steps
@@ -184,11 +191,16 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "sw_dfm_audit",
-        "description": "Run mechanical DFM & metadata compliance rules (rebuild errors, metadata, wall thickness, bend radius, hole-to-edge).",
+        "description": "Run process-aware mechanical DFM & metadata compliance rules (rebuild errors, metadata, wall thickness, sheet metal, CNC, fasteners).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "min_wall_thickness_mm": {"type": "number", "default": 1.5},
+                "process": {
+                    "type": "string",
+                    "enum": list(VALID_DFM_PROCESSES),
+                    "default": "general",
+                },
             },
         },
     },
@@ -287,6 +299,55 @@ TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "sw_compile_eda_enclosure",
+        "description": "Parse agent-eda-flow PCB geometry JSON, validate enclosure/standoff/lid/boss/fastener clearances, and compile batch steps, VBA macro, CadQuery script, and DXF cutout drawing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "eda_spec": {
+                    "type": "object",
+                    "description": "PCB board geometry JSON (board_mm/outline_mm, mounting_holes_mm, tall_components_mm, edge_connectors_mm, pcb_thickness_mm).",
+                },
+                "enclosure_params": {
+                    "type": "object",
+                    "description": "Optional enclosure clearance/thickness overrides.",
+                },
+                "part_name": {"type": "string", "default": "pcb_enclosure_v1"},
+                "out_dir": {"type": "string"},
+                "strict": {"type": "boolean", "default": False},
+            },
+            "required": ["eda_spec"],
+        },
+    },
+    {
+        "name": "sw_audit_assembly_clearance",
+        "description": "Offline pairwise STEP AABB interference and clearance check across multiple STEP part files.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "step_paths": {"type": "array", "items": {"type": "string"}},
+                "min_clearance_mm": {"type": "number", "default": 0.5},
+            },
+            "required": ["step_paths"],
+        },
+    },
+    {
+        "name": "sw_audit_bom_consistency",
+        "description": "Audit BOM rows for missing required fields, conflicting duplicate PartNo Material/description, and invalid Qty <= 0.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "bom_rows": {"type": "array", "items": {"type": "object"}},
+                "required_fields": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "default": ["PartNo", "Material", "Qty"],
+                },
+            },
+            "required": ["bom_rows"],
+        },
+    },
 ]
 
 
@@ -354,6 +415,7 @@ class SolidWorksMcpRuntime:
             return audit_model_dfm(
                 self.backend.get_snapshot(),
                 min_wall_thickness_mm=float(args.get("min_wall_thickness_mm", 1.5)),
+                process=str(args.get("process", "general")),
             )
         if tool_name == "sw_export":
             self._check_policy(tool_name, ActionClass.EXPORT, target_path=str(args["output_path"]))
@@ -384,6 +446,29 @@ class SolidWorksMcpRuntime:
             )
         if tool_name == "sw_api_docs":
             return {"entries": search_api_knowledge(str(args.get("query", "")), limit=int(args.get("limit", 6)))}
+        if tool_name == "sw_compile_eda_enclosure":
+            out_dir = args.get("out_dir")
+            if out_dir:
+                self._check_policy(tool_name, ActionClass.EXPORT, target_path=str(out_dir))
+            eda_raw = args["eda_spec"]
+            return compile_eda_enclosure(
+                eda_raw,
+                enclosure_params=args.get("enclosure_params"),
+                part_name=str(args.get("part_name", "pcb_enclosure_v1")),
+                out_dir=out_dir,
+                strict=bool(args.get("strict", False)),
+            )
+        if tool_name == "sw_audit_assembly_clearance":
+            return audit_assembly_clearance(
+                list(args["step_paths"]),
+                min_clearance_mm=float(args.get("min_clearance_mm", 0.5)),
+            )
+        if tool_name == "sw_audit_bom_consistency":
+            req_fields = tuple(str(f) for f in args.get("required_fields", ("PartNo", "Material", "Qty")))
+            return audit_bom_consistency(
+                list(args["bom_rows"]),
+                required_fields=req_fields,
+            )
         if tool_name == "sw_batch":
             return run_batch_steps(
                 self.backend,

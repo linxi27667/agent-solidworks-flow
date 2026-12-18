@@ -24,4 +24,9 @@ jobs:
       - name: Lint with ruff
         run: uv run --python ${{ matrix.python-version }} ruff check src tests
       - name: Run pytest
-        run: uv run --python ${{ matrix.python-version }} pytest -v
+        run: uv run --python ${{ matrix.python-version }} python -m pytest -v
+      - name: CLI smoke check
+        run: |
+          uv run --python ${{ matrix.python-version }} agent-sw --version
+          uv run --python ${{ matrix.python-version }} agent-sw blocks
+          uv run --python ${{ matrix.python-version }} python -c "import json, pathlib, subprocess, sys, tempfile; d = tempfile.TemporaryDirectory(); p = pathlib.Path(d.name) / 'pcb.json'; p.write_text(json.dumps({'board_mm': {'width_mm': 100, 'height_mm': 80}, 'pcb_thickness_mm': 1.6, 'mounting_holes_mm': [{'x_mm': 5, 'y_mm': 5, 'diameter_mm': 3.2, 'fastener': 'M3'}]}), encoding='utf-8'); subprocess.run([sys.executable, '-m', 'agent_solidworks_flow.cli', 'eda-enclosure', str(p), '--out-dir', d.name], check=True)"

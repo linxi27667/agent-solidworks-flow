@@ -11,6 +11,7 @@ import hashlib
 import math
 import re
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -230,4 +231,233 @@ def audit_dxf_file(path: str | Path) -> dict[str, Any]:
         "circle_hole_diameters_mm": sorted(circle_holes),
         "entity_counts": dict(entity_counts),
         "layers": dict(layers),
+    }
+
+
+def audit_assembly_clearance(
+    step_paths: Sequence[str | Path],
+    *,
+    min_clearance_mm: float = 0.5,
+) -> dict[str, Any]:
+    """Run offline pairwise STEP AABB interference and clearance verification across parts."""
+    if not step_paths:
+        raise ValueError("step_paths must contain at least one STEP file path.")
+    if min_clearance_mm < 0.0:
+        raise ValueError(f"min_clearance_mm must be >= 0, got {min_clearance_mm}.")
+
+    audited_parts: list[dict[str, Any]] = []
+    boxes: list[tuple[float, float, float, float, float, float]] = []
+    for raw_path in step_paths:
+        rec = audit_step_file(raw_path)
+        bbox_dict = rec.get("bbox")
+        if not bbox_dict:
+            raise ValueError(f"STEP file has no bounding-box geometry: {rec['path']}")
+        bmin = bbox_dict["min"]
+        bmax = bbox_dict["max"]
+        boxes.append((float(bmin[0]), float(bmin[1]), float(bmin[2]), float(bmax[0]), float(bmax[1]), float(bmax[2])))
+        audited_parts.append(
+            {
+                "name": rec["name"],
+                "path": rec["path"],
+                "product_name": rec["product_name"],
+                "bbox": bbox_dict,
+            }
+        )
+
+    overall_bbox = BoundingBox(
+        min(b[0] for b in boxes),
+        min(b[1] for b in boxes),
+        min(b[2] for b in boxes),
+        max(b[3] for b in boxes),
+        max(b[4] for b in boxes),
+        max(b[5] for b in boxes),
+    )
+
+    pairs: list[dict[str, Any]] = []
+    counts = {"INTERFERENCE": 0, "TIGHT_CLEARANCE": 0, "CLEAR": 0}
+    eps = 1e-6
+
+    for i in range(len(boxes)):
+        ax1, ay1, az1, ax2, ay2, az2 = boxes[i]
+        for j in range(i + 1, len(boxes)):
+            bx1, by1, bz1, bx2, by2, bz2 = boxes[j]
+            ov_x = min(ax2, bx2) - max(ax1, bx1)
+            ov_y = min(ay2, by2) - max(ay1, by1)
+            ov_z = min(az2, bz2) - max(az1, bz1)
+
+            gap_x = max(0.0, max(ax1 - bx2, bx1 - ax2))
+            gap_y = max(0.0, max(ay1 - by2, by1 - ay2))
+            gap_z = max(0.0, max(az1 - bz2, bz1 - az2))
+
+            if ov_x > eps and ov_y > eps and ov_z > eps:
+                status = "INTERFERENCE"
+                overlap_vol = ov_x * ov_y * ov_z
+                clearance_mm = -min(ov_x, ov_y, ov_z)
+            else:
+                overlap_vol = 0.0
+                clearance_mm = math.sqrt(gap_x**2 + gap_y**2 + gap_z**2)
+                status = "TIGHT_CLEARANCE" if clearance_mm < min_clearance_mm else "CLEAR"
+
+            counts[status] += 1
+            pairs.append(
+                {
+                    "part_a": audited_parts[i]["name"],
+                    "part_b": audited_parts[j]["name"],
+                    "part_a_path": audited_parts[i]["path"],
+                    "part_b_path": audited_parts[j]["path"],
+                    "status": status,
+                    "clearance_mm": round(clearance_mm, 4),
+                    "overlap_volume_mm3": round(overlap_vol, 4),
+                    "axis_gaps_mm": [round(gap_x, 4), round(gap_y, 4), round(gap_z, 4)],
+                }
+            )
+
+    min_observed = min((p["clearance_mm"] for p in pairs), default=None)
+    return {
+        "part_count": len(audited_parts),
+        "pair_count": len(pairs),
+        "min_clearance_mm": min_clearance_mm,
+        "min_observed_clearance_mm": min_observed,
+        "passed": counts["INTERFERENCE"] == 0,
+        "assembly_bbox": overall_bbox.to_dict(),
+        "counts": counts,
+        "interference_count": counts["INTERFERENCE"],
+        "tight_clearance_count": counts["TIGHT_CLEARANCE"],
+        "clear_count": counts["CLEAR"],
+        "parts": audited_parts,
+        "pairs": pairs,
+    }
+
+
+def _is_missing_bom_value(val: Any) -> bool:
+    if val is None:
+        return True
+    if isinstance(val, str):
+        stripped = val.strip()
+        return not stripped or stripped.lower() in ("unknown", "tbd", "none", "n/a")
+    return False
+
+
+def audit_bom_consistency(
+    bom_rows: Sequence[dict[str, Any]],
+    *,
+    required_fields: tuple[str, ...] = ("PartNo", "Material", "Qty"),
+) -> dict[str, Any]:
+    """Audit BOM rows for missing fields, conflicting duplicate PartNo metadata, and Qty <= 0."""
+    if not isinstance(bom_rows, Sequence) or isinstance(bom_rows, (str, bytes)):
+        raise ValueError("bom_rows must be a sequence of BOM row objects.")
+
+    issues: list[dict[str, Any]] = []
+    by_part: dict[str, list[tuple[int, dict[str, Any]]]] = {}
+    missing_count = 0
+    invalid_qty_count = 0
+    conflict_count = 0
+
+    for idx, row in enumerate(bom_rows, start=1):
+        if not isinstance(row, dict):
+            raise ValueError(f"BOM row #{idx} must be a dict, got {type(row).__name__}.")
+        part_no = str(row.get("PartNo", "")).strip()
+
+        for field_name in required_fields:
+            if field_name not in row or _is_missing_bom_value(row[field_name]):
+                missing_count += 1
+                issues.append(
+                    {
+                        "type": "MISSING_FIELD",
+                        "severity": "error",
+                        "row_index": idx,
+                        "part_no": part_no,
+                        "field": field_name,
+                        "message": f"Row #{idx} ({part_no or 'UNKNOWN'}) is missing required field '{field_name}'.",
+                    }
+                )
+
+        if "Qty" in row and not _is_missing_bom_value(row["Qty"]):
+            raw_qty = row["Qty"]
+            qty_ok = False
+            qty_num = 0.0
+            if not isinstance(raw_qty, bool):
+                try:
+                    qty_num = float(raw_qty)
+                    qty_ok = math.isfinite(qty_num) and qty_num > 0.0
+                except (TypeError, ValueError):
+                    qty_ok = False
+            if not qty_ok:
+                invalid_qty_count += 1
+                issues.append(
+                    {
+                        "type": "INVALID_QTY",
+                        "severity": "error",
+                        "row_index": idx,
+                        "part_no": part_no,
+                        "field": "Qty",
+                        "value": raw_qty,
+                        "message": f"Row #{idx} ({part_no or 'UNKNOWN'}) has invalid Qty={raw_qty!r}; must be > 0.",
+                    }
+                )
+
+        if part_no and not _is_missing_bom_value(part_no):
+            by_part.setdefault(part_no, []).append((idx, row))
+
+    unmerged_duplicates: list[str] = []
+    desc_fields = ("Description", "Desc", "PartName", "Name", "Spec")
+    for part_no, entries in sorted(by_part.items()):
+        if len(entries) <= 1:
+            continue
+        unmerged_duplicates.append(part_no)
+        row_indices = [r_idx for r_idx, _ in entries]
+        materials = {
+            str(r.get("Material", "")).strip()
+            for _, r in entries
+            if "Material" in r and not _is_missing_bom_value(r.get("Material"))
+        }
+        if len(materials) > 1:
+            conflict_count += 1
+            issues.append(
+                {
+                    "type": "CONFLICTING_DUPLICATE",
+                    "severity": "error",
+                    "row_indices": row_indices,
+                    "part_no": part_no,
+                    "field": "Material",
+                    "values": sorted(materials),
+                    "message": (
+                        f"Duplicate PartNo '{part_no}' (rows {row_indices}) has conflicting Material values: "
+                        f"{sorted(materials)}."
+                    ),
+                }
+            )
+        for df in desc_fields:
+            vals = {
+                str(r.get(df, "")).strip()
+                for _, r in entries
+                if df in r and not _is_missing_bom_value(r.get(df))
+            }
+            if len(vals) > 1:
+                conflict_count += 1
+                issues.append(
+                    {
+                        "type": "CONFLICTING_DUPLICATE",
+                        "severity": "error",
+                        "row_indices": row_indices,
+                        "part_no": part_no,
+                        "field": df,
+                        "values": sorted(vals),
+                        "message": (
+                            f"Duplicate PartNo '{part_no}' (rows {row_indices}) has conflicting {df} values: "
+                            f"{sorted(vals)}."
+                        ),
+                    }
+                )
+
+    return {
+        "total_rows": len(bom_rows),
+        "unique_part_count": len(by_part),
+        "passed": len(issues) == 0,
+        "issue_count": len(issues),
+        "missing_field_count": missing_count,
+        "invalid_qty_count": invalid_qty_count,
+        "conflicting_duplicate_count": conflict_count,
+        "unmerged_duplicate_part_nos": unmerged_duplicates,
+        "issues": issues,
     }

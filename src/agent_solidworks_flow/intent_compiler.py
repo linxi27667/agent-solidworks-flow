@@ -27,6 +27,10 @@ _MATERIAL_PATTERNS: list[tuple[str, str]] = [
 
 def _detect_block_id(prompt: str) -> str:
     low = prompt.lower()
+    if any(k in low for k in ("pcb", "外壳", "enclosure", "电路板盒", "控制盒")):
+        return "pcb_enclosure_tray"
+    if any(k in low for k in ("din", "导轨", "din_rail")):
+        return "din_rail_bracket"
     if any(k in low for k in ("法兰", "flange", "螺栓圆", "pcd", "圆盘")):
         return "flange_ring"
     if any(k in low for k in ("折弯", "l型", "l-bracket", "支架", "钣金", "bracket")):

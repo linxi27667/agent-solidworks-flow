@@ -1,6 +1,6 @@
 # agent-solidworks-flow
 
-**面向 SolidWorks 2020–2026 与中性 CAD 格式（STEP/DXF）的统一 AI Agent 建模、审图与批处理平台（CLI + 24 工具零依赖 MCP + 双轨无头解析）。**
+**面向 SolidWorks 2020–2026、EDA 机电协同与中性 CAD 格式（STEP/DXF）的统一 AI Agent 建模、审图与批处理平台（CLI + 27 工具零依赖 MCP + 双轨无头解析，v0.2.0）。**
 
 [English README](./README_EN.md)
 
@@ -10,23 +10,23 @@
 
 调研 2025–2026 年 GitHub 主流 SolidWorks / CAD Agent 项目后，我们发现单一方案往往各有短板：纯 COM MCP 容易被弹窗卡死或批量盘点慢，纯 Code-CAD 无法直接改现有企业原生 `.SLDPRT/.SLDASM` 特征树，纯聊天插件缺乏量化校验与回滚门禁。
 
-本项目**深度融合全网 7 大标杆项目的核心架构优点**，以**零强制外部依赖（纯 Python 3.11+ 标准库核心，Windows Live COM 按需挂载 `pywin32`）**构建统一机械 CAD Agent 底座：
+本项目以**零强制外部依赖（纯 Python 3.11+ 标准库核心，Windows Live COM 按需挂载 `pywin32`）**构建统一机械 CAD Agent 底座：
 
-| 吸收来源 | 融合成的核心能力 | 对应模块 |
+| 核心能力域 | 融合成的核心能力 | 对应模块 |
 | :--- | :--- | :--- |
-| **`soheil-mp/solidworks-mcp`** | 专用单线程 **STA COM 队列 + 超时防弹窗死锁（`DIALOG_BLOCKING`）** + **零虚假成功（No-Fake-Success）** 重建错误核查与自动回滚 | `com_worker.py` + `verifier.py` |
-| **`hjbaard/SolidWorks-MCP`** | **量化反馈闭环**：每次操作强制返回体积、质量、包围盒、命名驱动尺寸（`length@BasePlate`）供 Agent 自纠偏；支持 SW 2020–2026 | `sw_backend.py` |
-| **`Fab1e2000/SolidWorksAgent`** | **写前审查计划（Review-Before-Run Plan）+ 单步 Undo 事务块**（一键 `Ctrl+Z` 完整撤销 AI 改动） | `policy.py` + `runner.py` |
-| **`Kadenvh/adze-cad`** | **闭文件 OLE2/CFBF 离线索引器**（不打开 SolidWorks 即可秒级盘点上万份 `.SLDPRT/.SLDASM/.SLDDRW` 属性、3D/2D 配套与字节去重）+ `AgentPolicyEngine` 四级权限门控 | `ole_indexer.py` + `policy.py` |
-| **`agentcad` / `CadQuery`** | **双轨中性格式无头解析**：脱离 SolidWorks 授权直接解析 ISO-10303-21 `.STEP`（包围盒/拓扑统计/几何指纹查重）与 `.DXF`（激光切割周长/穿孔数/孔径统计），并同步生成 CadQuery 代码 | `neutral_audit.py` + `blocks.py` |
-| **`solidworks-claude-plugin` / API Docs MCP** | **内置 SW COM API 签名与避坑知识库**（重点防呆米/毫米单位换算、STA 线程与常用枚举值）+ 机械 DFM 规则引擎 | `knowledge.py` + `dfm_audit.py` |
-| **`agent-eda-flow` / `agent-mobile-auto` 范式** | **统一 JSON 信封 + 零依赖 stdio MCP Server（24 工具）+ 参数化积木库（8 类工业件）+ 自然语言意图编译器 + Mock 离线物理仿真（跨平台 CI）** | `mcp_server.py` + `intent_compiler.py` + `cli.py` |
+| **STA COM 防弹窗队列** | 专用单线程 **STA COM 队列 + 超时防弹窗死锁（`DIALOG_BLOCKING`）** + **零虚假成功（No-Fake-Success）** 重建错误核查与自动回滚 | `com_worker.py` + `verifier.py` |
+| **量化闭环与单步撤销** | 每次操作强制返回体积、质量、包围盒、命名驱动尺寸（`length@BasePlate`）+ 写前审查计划与单步 Undo 事务块（SW 2020–2026） | `sw_backend.py` + `policy.py` + `runner.py` |
+| **闭文件 OLE2 盘点 & 权限门控** | 不打开 SolidWorks 即可秒级盘点上万份 `.SLDPRT/.SLDASM/.SLDDRW` 属性、3D/2D 配套与字节去重 + `AgentPolicyEngine` 四级权限门控 | `ole_indexer.py` + `policy.py` |
+| **无头 STEP/DXF/装配/BOM 审计** | 脱离 SolidWorks 授权直接解析 `.STEP`（包围盒/指纹查重/多件装配 AABB 干涉与间隙检测）、`.DXF`（激光周长/穿孔数/孔径）与 BOM 一致性检查 | `neutral_audit.py` |
+| **EDA → 机械外壳协同桥** | 解析 `agent-eda-flow` 板框/安装孔/器件高度/边缘连接器 JSON，校核壁距/铜柱/上盖/Boss 外径与 M2–M4 紧固件间隙，生成批处理、VBA、CadQuery 与底板 DXF | `eda_bridge.py` |
+| **工艺感知 DFM 规则引擎** | 支持 `general` / `sheet_metal` / `cnc` / `fdm_3d` 四种工艺：孔边距、折弯孔距（`2t+R`）、K 因子、激光穿孔、孔间距、CNC 内圆角/深腔比、M2–M16 螺栓过孔校核 | `dfm_audit.py` |
+| **积木库、API 知识库与 27 工具 MCP** | 10 类工业参数化积木（含 `pcb_enclosure_tray` 与 `din_rail_bracket`）+ 自然语言编译器 + SW COM API 签名库 + 27 工具零依赖 stdio MCP | `blocks.py` + `intent_compiler.py` + `knowledge.py` + `mcp_server.py` |
 
 ---
 
 ## 核心设计铁律：双轨制 CAD 分流
 
-- **盘点、查重、激光算料、规范体检 → 无头离线管道（`ole-index` / `audit-step` / `dedup-step` / `audit-dxf`）**：不启动 SolidWorks GUI，不占软件许可，Linux/Windows 均可批量高速运行。
+- **盘点、查重、干涉/间隙、BOM 核查、激光算料、EDA 桥接编译 → 无头离线管道（`ole-index` / `audit-step` / `dedup-step` / `audit-dxf` / `audit-clearance` / `audit-bom` / `eda-enclosure` / `dfm-audit`）**：不启动 SolidWorks GUI，不占软件许可，Linux/Windows 均可批量高速运行。
 - **参数修改、特征建模、工程图与中性格式导出 → STA COM 托管管道（`LiveSolidWorksBackend` / `MockSolidWorksBackend`）**：受 `AgentPolicyEngine` 四级门控（`read_only` / `plan_only` / `assisted` / `autonomous`）保护，每步自动过 `NoFakeSuccessVerifier`，引入重建报错即自动回滚。
 
 ---
@@ -42,17 +42,23 @@ uv run agent-sw design `
   --prompt "设计一块 220x140x12mm Q355B 安装底板，四角M12过孔，倒圆角R6" `
   --part-name base_plate_v1 --out-dir "./out/base_plate"
 
-# 3. 不开 SolidWorks 秒级扫描老图库（3D/2D 配套率、孤立工程图、损坏文件、重复文件）
-uv run agent-sw ole-index "D:\CAD_Archive"
+# 3. EDA -> 机械外壳协同桥：校核 PCB 间隙并输出底板开孔 DXF / STEP / VBA / CadQuery
+uv run agent-sw eda-enclosure "./pcb_board.json" --part-name ctrl_box_v1 --out-dir "./out/ctrl_box"
 
-# 4. 无头 STEP 几何指纹查重（抓出“同几何不同图号”）与 DXF 激光切割周长统计
+# 4. 无头多件 STEP 装配干涉与间隙检查 + BOM 一致性检查 + 工艺感知 DFM 审计
+uv run agent-sw audit-clearance "./out/a.step" "./out/b.step" --min-clearance-mm 0.5
+uv run agent-sw audit-bom "./bom.json"
+uv run agent-sw dfm-audit --block din_rail_bracket --process sheet_metal
+
+# 5. 不开 SolidWorks 秒级扫描老图库与 STEP/DXF 文件
+uv run agent-sw ole-index "D:\CAD_Archive"
 uv run agent-sw dedup-step "./out"
 uv run agent-sw audit-dxf "./out/base_plate/base_plate_v1.dxf"
 
-# 5. 查询 SolidWorks COM API 签名与单位防呆
+# 6. 查询 SolidWorks COM API 签名与单位防呆
 uv run agent-sw api-docs "FeatureExtrusion2 units"
 
-# 6. 启动零依赖 stdio MCP Server（支持 Claude Code / Cursor / Codex / Antigravity）
+# 7. 启动 27 工具零依赖 stdio MCP Server（支持 Claude Code / Cursor / Codex / Antigravity）
 uv run agent-sw mcp --mode mock
 # Windows 本机已运行 SolidWorks 时切换实时 COM：
 uv run agent-sw mcp --mode live
@@ -75,7 +81,7 @@ uv run agent-sw mcp --mode live
 
 ```powershell
 uv run ruff check src tests
-uv run pytest -v
+uv run python -m pytest -v
 ```
 
 ## License
