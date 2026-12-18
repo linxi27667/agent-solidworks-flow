@@ -1,4 +1,4 @@
-"""Zero-dependency JSON-RPC 2.0 stdio MCP Server for `agent-solidworks-flow` (27 tools).
+"""Zero-dependency JSON-RPC 2.0 stdio MCP Server for `agent-solidworks-flow` (30 tools).
 
 Supports Claude Desktop, Claude Code, Cursor, Codex, and Antigravity without external MCP SDK deps.
 """
@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .assembly_audit import audit_mate_alignment
 from .blocks import instantiate_block, list_blocks
 from .dfm_audit import VALID_DFM_PROCESSES, audit_model_dfm
 from .eda_bridge import compile_eda_enclosure
@@ -27,6 +28,8 @@ from .neutral_audit import (
 from .ole_indexer import index_cad_directory, inspect_sw_file_closed
 from .policy import ActionClass, AgentPolicyEngine, TrustTier
 from .runner import run_batch_steps
+from .sheet_metal import calculate_sheet_metal_bend, estimate_laser_quote
+from .showcase import generate_mechanical_showcase
 from .sw_backend import SolidWorksBackend, create_backend
 from .verifier import NoFakeSuccessVerifier
 
@@ -348,6 +351,79 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["bom_rows"],
         },
     },
+    {
+        "name": "sw_sheet_metal_calc",
+        "description": (
+            "Calculate sheet-metal K-factor BA/BD/OSSB, multi-bend flat length, press-brake tonnage, "
+            "V-die min flange gate, and optional DXF laser cutting time & cost quote."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "thickness_mm": {"type": "number"},
+                "material": {"type": "string", "default": "Q235B"},
+                "inside_radius_mm": {"type": "number"},
+                "angle_deg": {"type": "number", "default": 90.0},
+                "k_factor": {"type": "number"},
+                "bend_length_mm": {"type": "number", "default": 100.0},
+                "v_die_mm": {"type": "number"},
+                "legs_mm": {"type": "array", "items": {"type": "number"}},
+                "bends": {"type": "array", "items": {"type": "object"}},
+                "flange_lengths_mm": {"type": "array", "items": {"type": "number"}},
+                "dxf_path": {"type": "string"},
+                "dxf_metrics": {"type": "object"},
+                "cut_length_mm": {"type": "number"},
+                "pierces": {"type": "integer"},
+                "width_mm": {"type": "number"},
+                "height_mm": {"type": "number"},
+                "quantity": {"type": "integer", "default": 1},
+                "hourly_rate": {"type": "number", "default": 240.0},
+                "currency": {"type": "string", "default": "CNY"},
+            },
+            "required": ["thickness_mm"],
+        },
+    },
+    {
+        "name": "sw_audit_mate_alignment",
+        "description": (
+            "Match mounting holes between two mating parts, verify concentricity offset <= tolerance_mm, "
+            "and check hole diameter / metric fastener compatibility."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "part_a_holes": {"type": "array"},
+                "part_b_holes": {"type": "array"},
+                "tolerance_mm": {"type": "number", "default": 0.15},
+            },
+            "required": ["part_a_holes", "part_b_holes"],
+        },
+    },
+    {
+        "name": "sw_generate_showcase",
+        "description": (
+            "Generate a zero-CDN self-contained single-file HTML+SVG Swiss-engineering report with multi-view SVG, "
+            "mass/bbox/DFM scorecard, EDA clearance summary, sheet-metal/laser table, and BOM table."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "default": "Mechanical Engineering Verification Report"},
+                "part_name": {"type": "string"},
+                "out_path": {"type": "string"},
+                "include_active_snapshot": {"type": "boolean", "default": True},
+                "snapshot": {"type": "object"},
+                "dfm_report": {"type": "object"},
+                "eda_result": {"type": "object"},
+                "sheet_metal_report": {"type": "object"},
+                "laser_quote": {"type": "object"},
+                "mate_audit": {"type": "object"},
+                "clearance_audit": {"type": "object"},
+                "bom_rows": {"type": "array", "items": {"type": "object"}},
+                "bom_audit": {"type": "object"},
+            },
+        },
+    },
 ]
 
 
@@ -469,6 +545,70 @@ class SolidWorksMcpRuntime:
                 list(args["bom_rows"]),
                 required_fields=req_fields,
             )
+        if tool_name == "sw_sheet_metal_calc":
+            sm_res = calculate_sheet_metal_bend(
+                thickness_mm=float(args["thickness_mm"]),
+                material=str(args.get("material", "Q235B")),
+                inside_radius_mm=args.get("inside_radius_mm"),
+                angle_deg=float(args.get("angle_deg", 90.0)),
+                k_factor=args.get("k_factor"),
+                bend_length_mm=float(args.get("bend_length_mm", 100.0)),
+                v_die_mm=args.get("v_die_mm"),
+                legs_mm=args.get("legs_mm"),
+                bends=args.get("bends"),
+                flange_lengths_mm=args.get("flange_lengths_mm"),
+            )
+            if any(k in args and args[k] is not None for k in ("dxf_path", "dxf_metrics", "cut_length_mm")):
+                sm_res["laser_quote"] = estimate_laser_quote(
+                    dxf_metrics=args.get("dxf_metrics"),
+                    dxf_path=args.get("dxf_path"),
+                    cut_length_mm=args.get("cut_length_mm"),
+                    pierces=args.get("pierces"),
+                    width_mm=args.get("width_mm"),
+                    height_mm=args.get("height_mm"),
+                    material=str(args.get("material", "Q235B")),
+                    thickness_mm=float(args["thickness_mm"]),
+                    quantity=int(args.get("quantity", 1)),
+                    machine_hourly_rate=float(args.get("hourly_rate", 240.0)),
+                    currency=str(args.get("currency", "CNY")),
+                )
+            return sm_res
+        if tool_name == "sw_audit_mate_alignment":
+            return audit_mate_alignment(
+                list(args["part_a_holes"]),
+                list(args["part_b_holes"]),
+                tolerance_mm=float(args.get("tolerance_mm", 0.15)),
+            )
+        if tool_name == "sw_generate_showcase":
+            out_path = args.get("out_path")
+            if out_path:
+                self._check_policy(tool_name, ActionClass.EXPORT, target_path=str(out_path))
+            snap_arg = args.get("snapshot")
+            dfm_arg = args.get("dfm_report")
+            eda_arg = args.get("eda_result")
+            if snap_arg is None and eda_arg is None and bool(args.get("include_active_snapshot", True)):
+                active_snap = self.backend.get_snapshot()
+                if active_snap.feature_count > 0:
+                    snap_arg = active_snap.to_dict()
+                    if dfm_arg is None:
+                        dfm_arg = audit_model_dfm(active_snap)
+            res_show = generate_mechanical_showcase(
+                title=str(args.get("title", "Mechanical Engineering Verification Report")),
+                part_name=args.get("part_name"),
+                snapshot=snap_arg,
+                dfm_report=dfm_arg,
+                eda_result=eda_arg,
+                sheet_metal_report=args.get("sheet_metal_report"),
+                laser_quote=args.get("laser_quote"),
+                mate_audit=args.get("mate_audit"),
+                clearance_audit=args.get("clearance_audit"),
+                bom_rows=args.get("bom_rows"),
+                bom_audit=args.get("bom_audit"),
+                out_path=out_path,
+            )
+            if out_path:
+                res_show = {k: v for k, v in res_show.items() if k != "html"}
+            return res_show
         if tool_name == "sw_batch":
             return run_batch_steps(
                 self.backend,

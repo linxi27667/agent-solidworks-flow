@@ -371,11 +371,11 @@ def test_new_cli_commands_and_mcp_tools(tmp_path: Path, capsys: pytest.CaptureFi
     assert dfm_out["data"]["passed"] is True
     assert dfm_out["data"]["process"] == "sheet_metal"
 
-    # MCP: 27 tools + 3 new tools dispatch roundtrip
+    # MCP: 30 tools + v0.2.0 tools dispatch roundtrip
     rt = SolidWorksMcpRuntime(mode="mock")
     list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 10, "method": "tools/list"}, rt)
     assert list_resp is not None
-    assert len(list_resp["result"]["tools"]) == len(TOOLS) == 27
+    assert len(list_resp["result"]["tools"]) == len(TOOLS) == 30
 
     r_eda = handle_jsonrpc_message(
         {

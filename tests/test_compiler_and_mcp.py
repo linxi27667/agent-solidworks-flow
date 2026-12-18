@@ -54,7 +54,7 @@ def test_mcp_jsonrpc_lifecycle_and_modeling_roundtrip() -> None:
 
     list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, rt)
     assert list_resp is not None
-    assert len(list_resp["result"]["tools"]) == len(TOOLS) == 27
+    assert len(list_resp["result"]["tools"]) == len(TOOLS) == 30
 
     r1 = handle_jsonrpc_message(
         {

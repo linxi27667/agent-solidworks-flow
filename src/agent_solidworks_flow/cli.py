@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .assembly_audit import audit_mate_alignment
 from .blocks import instantiate_block, list_blocks
 from .dfm_audit import VALID_DFM_PROCESSES, audit_model_dfm
 from .eda_bridge import compile_eda_enclosure
@@ -37,6 +38,8 @@ from .protocol import (
     make_error,
 )
 from .runner import run_batch_steps
+from .sheet_metal import calculate_sheet_metal_bend, estimate_laser_quote
+from .showcase import generate_mechanical_showcase
 from .sw_backend import MockSolidWorksBackend, create_backend
 
 
@@ -143,6 +146,37 @@ def _resolve_step_paths(raw_paths: list[str]) -> list[Path]:
     return resolved
 
 
+def _unwrap_cli_envelope(payload: Any) -> Any:
+    if isinstance(payload, dict) and "command" in payload and isinstance(payload.get("data"), dict):
+        return payload["data"]
+    return payload
+
+
+def _extract_holes_list(raw: Any, label: str) -> list[Any]:
+    raw = _unwrap_cli_envelope(raw)
+    if isinstance(raw, list):
+        return raw
+    if isinstance(raw, dict):
+        if isinstance(raw.get("holes"), list):
+            return raw["holes"]
+        if isinstance(raw.get("mounting_holes_mm"), list):
+            return raw["mounting_holes_mm"]
+        if isinstance(raw.get("enclosure"), dict) and isinstance(raw["enclosure"].get("holes"), list):
+            return raw["enclosure"]["holes"]
+        if isinstance(raw.get("board"), dict) and isinstance(raw["board"].get("mounting_holes_mm"), list):
+            return raw["board"]["mounting_holes_mm"]
+    raise ValueError(f"Could not extract hole list from {label}.")
+
+
+def _load_json_arg(raw_path: str | None) -> dict[str, Any] | None:
+    if not raw_path:
+        return None
+    data = _unwrap_cli_envelope(json.loads(Path(raw_path).read_text(encoding="utf-8")))
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected JSON object in '{raw_path}'.")
+    return data
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agent-sw",
@@ -231,6 +265,68 @@ def build_parser() -> argparse.ArgumentParser:
     p_docs = sub.add_parser("api-docs", help="Search curated SolidWorks COM API signatures & gotchas.")
     p_docs.add_argument("query", nargs="*", help="Search keywords")
     p_docs.add_argument("--limit", type=int, default=6)
+
+    p_sm = sub.add_parser(
+        "sheet-metal-calc",
+        help="Calculate sheet-metal K-factor BA/BD/OSSB, multi-bend flat length, V-die flange gate, and press-brake tonnage.",
+    )
+    p_sm.add_argument("--thickness-mm", type=float, required=True, help="Sheet thickness in mm")
+    p_sm.add_argument("--material", default="Q235B", help="Q235B | Q355B | 304SS | 5052-H32 | 6061-T6")
+    p_sm.add_argument("--inside-radius-mm", type=float, default=None)
+    p_sm.add_argument("--angle-deg", type=float, default=90.0)
+    p_sm.add_argument("--k-factor", type=float, default=None)
+    p_sm.add_argument("--bend-length-mm", type=float, default=100.0)
+    p_sm.add_argument("--v-die-mm", type=float, default=None)
+    p_sm.add_argument("--legs-mm", nargs="+", type=float, default=None, help="OML leg lengths in mm")
+    p_sm.add_argument("--bends-json", default=None, help="Path or JSON array of per-bend specs")
+    p_sm.add_argument("--flange-lengths-mm", nargs="+", type=float, default=None)
+
+    p_laser = sub.add_parser(
+        "laser-quote",
+        help="Estimate fiber laser cutting pierce/cut time, sheet area, and cost breakdown from DXF or cut metrics.",
+    )
+    p_laser.add_argument("dxf_path", nargs="?", help="Path to .dxf file")
+    p_laser.add_argument("--file", "--dxf", dest="file_path", help="Alternative path flag to .dxf file")
+    p_laser.add_argument("--material", default="Q235B")
+    p_laser.add_argument("--thickness-mm", type=float, default=2.0)
+    p_laser.add_argument("--cut-length-mm", type=float, default=None)
+    p_laser.add_argument("--pierces", type=int, default=None)
+    p_laser.add_argument("--width-mm", type=float, default=None)
+    p_laser.add_argument("--height-mm", type=float, default=None)
+    p_laser.add_argument("--quantity", type=int, default=1)
+    p_laser.add_argument("--hourly-rate", type=float, default=240.0)
+    p_laser.add_argument("--material-price-per-kg", type=float, default=None)
+    p_laser.add_argument("--scrap-factor", type=float, default=1.15)
+    p_laser.add_argument("--setup-cost", type=float, default=0.0)
+    p_laser.add_argument("--currency", default="CNY")
+
+    p_mates = sub.add_parser(
+        "audit-mates",
+        help="Verify mounting-hole concentricity and fastener compatibility between two mating parts.",
+    )
+    p_mates.add_argument("input_path", nargs="?", help="Optional JSON file containing part_a_holes and part_b_holes")
+    p_mates.add_argument("--part-a", dest="part_a_path", help="JSON file for Part A holes (or EDA board JSON)")
+    p_mates.add_argument("--part-b", dest="part_b_path", help="JSON file for Part B holes (or enclosure JSON)")
+    p_mates.add_argument("--tolerance-mm", type=float, default=0.15)
+
+    p_show = sub.add_parser(
+        "showcase",
+        help="Generate a zero-CDN self-contained single-file HTML+SVG mechanical engineering report.",
+    )
+    p_show.add_argument("input_path", nargs="?", help="Optional JSON bundle/report path (or '-' for stdin)")
+    p_show.add_argument("--out", "-o", dest="out_path", help="Output HTML file path")
+    p_show.add_argument("--title", default="Mechanical Engineering Verification Report")
+    p_show.add_argument("--part-name", default=None)
+    p_show.add_argument("--snapshot-json", default=None)
+    p_show.add_argument("--dfm-json", default=None)
+    p_show.add_argument("--eda-json", default=None)
+    p_show.add_argument("--sheet-metal-json", default=None)
+    p_show.add_argument("--laser-quote-json", default=None)
+    p_show.add_argument("--mate-audit-json", default=None)
+    p_show.add_argument("--clearance-json", default=None)
+    p_show.add_argument("--bom-json", default=None)
+    p_show.add_argument("--block", dest="block_id", default=None, help="Instantiate block and render showcase")
+    p_show.add_argument("--prompt", default=None, help="Compile natural-language design prompt and render showcase")
 
     p_mcp = sub.add_parser("mcp", help="Launch zero-dependency JSON-RPC stdio MCP server.")
     p_mcp.add_argument("--mode", choices=["mock", "live"], default="mock")
@@ -379,6 +475,116 @@ def main(argv: list[str] | None = None) -> int:
                     data={"query": query, "entries": search_api_knowledge(query, limit=args.limit)},
                 )
             )
+            return 0
+        if args.command == "sheet-metal-calc":
+            bends_list = None
+            if args.bends_json:
+                raw_bj = args.bends_json.strip()
+                if raw_bj.startswith("[") or raw_bj.startswith("{"):
+                    parsed_b = json.loads(raw_bj)
+                else:
+                    parsed_b = json.loads(Path(raw_bj).read_text(encoding="utf-8"))
+                bends_list = parsed_b if isinstance(parsed_b, list) else [parsed_b]
+            res_sm = calculate_sheet_metal_bend(
+                thickness_mm=args.thickness_mm,
+                material=args.material,
+                inside_radius_mm=args.inside_radius_mm,
+                angle_deg=args.angle_deg,
+                k_factor=args.k_factor,
+                bend_length_mm=args.bend_length_mm,
+                v_die_mm=args.v_die_mm,
+                legs_mm=args.legs_mm,
+                bends=bends_list,
+                flange_lengths_mm=args.flange_lengths_mm,
+            )
+            _emit(make_envelope("sheet-metal-calc", data=res_sm))
+            return 0
+        if args.command == "laser-quote":
+            dxf_src = args.file_path or args.dxf_path
+            res_lq = estimate_laser_quote(
+                dxf_path=dxf_src,
+                cut_length_mm=args.cut_length_mm,
+                pierces=args.pierces,
+                width_mm=args.width_mm,
+                height_mm=args.height_mm,
+                material=args.material,
+                thickness_mm=args.thickness_mm,
+                quantity=args.quantity,
+                machine_hourly_rate=args.hourly_rate,
+                material_price_per_kg=args.material_price_per_kg,
+                scrap_factor=args.scrap_factor,
+                setup_cost=args.setup_cost,
+                currency=args.currency,
+            )
+            _emit(make_envelope("laser-quote", data=res_lq))
+            return 0
+        if args.command == "audit-mates":
+            if args.part_a_path and args.part_b_path:
+                raw_a = json.loads(Path(args.part_a_path).read_text(encoding="utf-8"))
+                raw_b = json.loads(Path(args.part_b_path).read_text(encoding="utf-8"))
+                holes_a = _extract_holes_list(raw_a, args.part_a_path)
+                holes_b = _extract_holes_list(raw_b, args.part_b_path)
+            elif args.input_path:
+                payload = json.loads(Path(args.input_path).read_text(encoding="utf-8"))
+                if not isinstance(payload, dict) or "part_a_holes" not in payload or "part_b_holes" not in payload:
+                    raise ValueError("Input JSON must contain 'part_a_holes' and 'part_b_holes'.")
+                holes_a = payload["part_a_holes"]
+                holes_b = payload["part_b_holes"]
+            else:
+                payload = json.loads(sys.stdin.read())
+                if not isinstance(payload, dict) or "part_a_holes" not in payload or "part_b_holes" not in payload:
+                    raise ValueError("Provide --part-a & --part-b or JSON with 'part_a_holes' and 'part_b_holes'.")
+                holes_a = payload["part_a_holes"]
+                holes_b = payload["part_b_holes"]
+            res_mate = audit_mate_alignment(holes_a, holes_b, tolerance_mm=args.tolerance_mm)
+            _emit(make_envelope("audit-mates", data=res_mate))
+            return 0
+        if args.command == "showcase":
+            bundle: dict[str, Any] | None = None
+            if args.input_path == "-":
+                bundle = _unwrap_cli_envelope(json.loads(sys.stdin.read()))
+            elif args.input_path:
+                bundle = _unwrap_cli_envelope(json.loads(Path(args.input_path).read_text(encoding="utf-8")))
+
+            snap_data = _load_json_arg(args.snapshot_json)
+            dfm_data = _load_json_arg(args.dfm_json)
+            eda_data = _load_json_arg(args.eda_json)
+            sm_data = _load_json_arg(args.sheet_metal_json)
+            lq_data = _load_json_arg(args.laser_quote_json)
+            mate_data = _load_json_arg(args.mate_audit_json)
+            clr_data = _load_json_arg(args.clearance_json)
+            bom_rows_data = _load_bom_rows(Path(args.bom_json)) if args.bom_json else None
+
+            if args.prompt:
+                compiled = compile_cad_from_prompt(args.prompt, part_name=args.part_name or "compiled_part_v1")
+                snap_data = snap_data or compiled["snapshot"]
+                dfm_data = dfm_data or compiled["dfm_report"]
+            elif args.block_id:
+                compiled_blk = instantiate_block(args.block_id, part_name=args.part_name)
+                backend = MockSolidWorksBackend()
+                run_batch_steps(backend, compiled_blk["steps"], policy=AgentPolicyEngine(tier=TrustTier.AUTONOMOUS))
+                snap = backend.get_snapshot()
+                snap_data = snap_data or snap.to_dict()
+                dfm_data = dfm_data or audit_model_dfm(snap)
+
+            res_show = generate_mechanical_showcase(
+                title=args.title,
+                part_name=args.part_name,
+                snapshot=snap_data,
+                dfm_report=dfm_data,
+                eda_result=eda_data,
+                sheet_metal_report=sm_data,
+                laser_quote=lq_data,
+                mate_audit=mate_data,
+                clearance_audit=clr_data,
+                bom_rows=bom_rows_data,
+                report_data=bundle,
+                out_path=args.out_path,
+            )
+            emit_show = dict(res_show)
+            if args.out_path:
+                emit_show.pop("html", None)
+            _emit(make_envelope("showcase", data=emit_show))
             return 0
         if args.command == "mcp":
             serve_stdio(mode=args.mode)
