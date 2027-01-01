@@ -15,6 +15,11 @@ from .assembly_audit import audit_mate_alignment
 from .blocks import instantiate_block, list_blocks
 from .dfm_audit import VALID_DFM_PROCESSES, audit_model_dfm
 from .drawing_verify import check_delivery_freshness, save_freshness_manifest, verify_drawing_pdf
+from .dxf_dfm_audit import (
+    DXF_DFM_FIXTURE_PRESETS,
+    audit_dxf_dfm,
+    generate_synthetic_dxf_fixture,
+)
 from .eda_assembly import VALID_ENCLOSURE_STYLES, compile_eda_assembly
 from .eda_bridge import compile_eda_enclosure
 from .env_detect import detect_host_env
@@ -218,6 +223,35 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_dxf = sub.add_parser("audit-dxf", help="Headless DXF 2D cut perimeter & pierce audit.")
     p_dxf.add_argument("path", help="Path to .dxf file")
+
+    p_dxf_dfm = sub.add_parser(
+        "dxf-dfm",
+        help=(
+            "Offline sheet-metal DXF manufacturability (DFM) audit: micro-gaps, overlapping lines, "
+            "d/t hole limits, hole-to-edge & hole spacing redlines, laser/flame process routing, "
+            "synthetic DXF fixture generator, and zero-CDN HTML+SVG checkup report."
+        ),
+    )
+    p_dxf_dfm.add_argument("path", nargs="?", help="Path to .dxf file to audit")
+    p_dxf_dfm.add_argument("--thickness-mm", type=float, default=2.0, help="Sheet thickness in mm (default: 2.0)")
+    p_dxf_dfm.add_argument("--material", default="Q235B", help="Q235B | Q355B | 304SS | 5052-H32 | 6061-T6")
+    p_dxf_dfm.add_argument("--backend", choices=("auto", "ezdxf", "pure"), default="auto")
+    p_dxf_dfm.add_argument("--snap-tol-mm", type=float, default=0.01)
+    p_dxf_dfm.add_argument("--micro-gap-mm", type=float, default=2.0)
+    p_dxf_dfm.add_argument("--overlap-tol-mm", type=float, default=0.05)
+    p_dxf_dfm.add_argument("--cut-layers", nargs="+", default=None)
+    p_dxf_dfm.add_argument("--ignore-layers", nargs="+", default=None)
+    p_dxf_dfm.add_argument("--out-html", default=None, help="Output path for zero-CDN HTML+SVG checkup report")
+    p_dxf_dfm.add_argument("--out-json", default=None, help="Output path for structured JSON audit report")
+    p_dxf_dfm.add_argument(
+        "--generate-fixture",
+        choices=list(DXF_DFM_FIXTURE_PRESETS),
+        default=None,
+        help="Generate a synthetic DXF test fixture into --out-dxf (and audit it unless --no-audit is set)",
+    )
+    p_dxf_dfm.add_argument("--out-dxf", default=None, help="Output path for --generate-fixture")
+    p_dxf_dfm.add_argument("--no-audit", action="store_true", help="Only generate synthetic fixture without auditing")
+    p_dxf_dfm.add_argument("--strict", action="store_true", help="Exit non-zero if DFM errors are detected")
 
     p_clr = sub.add_parser(
         "audit-clearance",
@@ -520,6 +554,41 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "audit-dxf":
             _emit(make_envelope("audit-dxf", data=audit_dxf_file(args.path)))
             return 0
+        if args.command == "dxf-dfm":
+            target_dxf = args.path
+            fixture_info: dict[str, Any] | None = None
+            if args.generate_fixture:
+                out_dxf = args.out_dxf or target_dxf
+                if not out_dxf:
+                    raise ValueError("Provide --out-dxf (or positional path) when using --generate-fixture.")
+                fixture_info = generate_synthetic_dxf_fixture(
+                    args.generate_fixture,
+                    out_dxf,
+                    thickness_mm=args.thickness_mm,
+                )
+                target_dxf = fixture_info["out_path"]
+                if args.no_audit:
+                    _emit(make_envelope("dxf-dfm", data={"fixture": fixture_info}))
+                    return 0
+            if not target_dxf:
+                raise ValueError("Provide a DXF file path or --generate-fixture.")
+            res_dfm = audit_dxf_dfm(
+                target_dxf,
+                thickness_mm=args.thickness_mm,
+                material=args.material,
+                backend=args.backend,
+                snap_tol_mm=args.snap_tol_mm,
+                micro_gap_max_mm=args.micro_gap_mm,
+                overlap_tol_mm=args.overlap_tol_mm,
+                cut_layers=args.cut_layers,
+                ignore_layers=args.ignore_layers,
+                out_html=args.out_html,
+                out_json=args.out_json,
+            )
+            if fixture_info is not None:
+                res_dfm["fixture"] = fixture_info
+            _emit(make_envelope("dxf-dfm", ok=bool(res_dfm["passed"]), data=res_dfm))
+            return 0 if (res_dfm["passed"] or not args.strict) else 1
         if args.command == "audit-clearance":
             step_files = _resolve_step_paths(args.paths)
             data = audit_assembly_clearance(step_files, min_clearance_mm=args.min_clearance_mm)

@@ -21,6 +21,7 @@
 | **逆向测绘工作区、表单校验与独立 STEP 验收** | 标准测绘目录脚手架 + 唯一 `dimensions.csv` 校验 + 禁用 `obsolete`/`pending` 查表器 + 三次测量均值与重复性离散超差告警 + 双录 CSV 逐格比对 + 独立 STEP 实体/孔距/件数/可选 OCP 体积核验 | `survey.py` |
 | **建模前几何/运动学预检 & 工程图 PDF 门禁** | 开 SW 前毫秒级校验槽宽间隙、圆角/抽壳/孔边距、ISO M2–M30 紧固件与 2D 剪叉多角度行程/防顶撞 + 交付物 SHA-256 新鲜度门禁 + 导出工程图 PDF 文字/乱码/禁标词/总表尺寸回读 | `preflight.py` + `drawing_verify.py` |
 | **钣金折弯展开与加固激光报价** | 精确 K 因子 `BA`/`BD`/`OSSB` 与多折弯展开、5 种常用材料库、折弯机吨位与 `0.7*V` 最小翻边门禁；`quote_basis.py` 单价来源溯源 + 缺外框/重量比异常（2.5x–5x 多件告警、>5x 整板拒用）/零件属性读取失败自动降级为未确认 `placeholder` | `sheet_metal.py` + `quote_basis.py` |
+| **纯离线钣金 DXF 可制造性审计（`dxf-dfm`）** | `ezdxf` 可选加速 + 纯标准库兜底解析：检出未闭合微断口、精确/部分共线重线与重复圆、相对板厚 `d/t` 极小孔径、孔边距与孔间距红线、按材料与板厚分流激光/等离子/火焰/水刀工艺、合成 DXF 夹具生成与零 CDN HTML+SVG 钣金 DFM 体检单 | `dxf_dfm_audit.py` |
 | **闭文件 OLE2 盘点 & 无头 STEP/DXF/BOM/配合审计** | 脱离 SW 授权秒级盘点 `.SLDPRT/.SLDASM/.SLDDRW`；无头 STEP 解析（含平移旋转不变的孔位指纹防误查重）、多件装配 AABB 干涉间隙、M2–M30 孔位同心度与 BOM 一致性核查 | `ole_indexer.py` + `neutral_audit.py` + `assembly_audit.py` |
 | **EDA → 机械外壳协同桥 & 工艺感知 DFM** | 解析 `agent-eda-flow` 板框/安装孔/器件高度/边缘连接器 JSON，校核间隙并编译批处理/VBA/CadQuery/DXF；支持 `general`/`sheet_metal`/`cnc`/`fdm_3d` 四工艺 DFM | `eda_bridge.py` + `dfm_audit.py` |
 | **积木库、API 知识库、上游追更与 38 工具 MCP** | 10 类工业参数化积木 + 自然语言编译器 + SW COM API 签名库 + 通用开源 CAD 上游台账（SPDX 许可证白名单巡检）+ 零 CDN HTML+SVG 工程签审卷宗 + 38 工具 UTF-8 stdio MCP | `blocks.py` + `intent_compiler.py` + `knowledge.py` + `showcase.py` + `upstream_tracker.py` + `mcp_server.py` |
@@ -63,8 +64,10 @@ uv run agent-sw eda-enclosure "./pcb_board.json" --part-name ctrl_box_v1 --out-d
 uv run agent-sw dfm-audit --block din_rail_bracket --process sheet_metal
 uv run agent-sw showcase --block din_rail_bracket --out "./out/din_rail_report.html"
 
-# 6. 钣金折弯展开/吨位 + 加固激光报价（带来源单价表与零件属性交叉核验）+ 装配配合/BOM/STEP 审计
+# 6. 钣金折弯展开/吨位 + 离线钣金 DXF 工艺审计 + 加固激光报价 + 装配配合/BOM/STEP 审计
 uv run agent-sw sheet-metal-calc --thickness-mm 3 --material Q355B --legs-mm 50 100 50 --bend-length-mm 250
+uv run agent-sw dxf-dfm "./out/plate/compiled_part_v1.dxf" --thickness-mm 6 --material Q355B --out-html "./out/dxf_dfm_report.html" --strict
+uv run agent-sw dxf-dfm --generate-fixture kitchen_sink --out-dxf "./out/sample_dfm.dxf" --thickness-mm 5 --out-html "./out/sample_dfm.html"
 uv run agent-sw laser-quote "./out/plate/compiled_part_v1.dxf" --material Q355B --thickness-mm 12 --rate-sheet "./rates.json"
 uv run agent-sw audit-mates --part-a "./pcb_board.json" --part-b "./out/ctrl_box/ctrl_box_v1_enclosure.json"
 uv run agent-sw audit-clearance "./out/a.step" "./out/b.step" --min-clearance-mm 0.5
