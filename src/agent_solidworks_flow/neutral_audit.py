@@ -26,6 +26,63 @@ _STEP_POINT_RE = re.compile(
 _STEP_CIRCLE_RE = re.compile(
     r"CIRCLE\s*\(\s*'[^']*'\s*,\s*#\d+\s*,\s*([-+0-9.eE]+)\s*\)"
 )
+_STEP_POINT_MAP_RE = re.compile(
+    r"#(\d+)\s*=\s*CARTESIAN_POINT\s*\(\s*'[^']*'\s*,\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*\)\s*\)"
+)
+_STEP_AXIS_MAP_RE = re.compile(
+    r"#(\d+)\s*=\s*AXIS2_PLACEMENT_3D\s*\(\s*'[^']*'\s*,\s*#(\d+)"
+)
+_STEP_CIRCLE_REF_RE = re.compile(
+    r"CIRCLE\s*\(\s*'[^']*'\s*,\s*#(\d+)\s*,\s*([-+0-9.eE]+)\s*\)"
+)
+
+
+def _round_half_mm(val: float) -> float:
+    return round(val * 2.0) / 2.0
+
+
+def extract_hole_pattern_signature(step_text: str) -> dict[str, Any]:
+    """Compute a translation/rotation-invariant hole-pattern signature from STEP CIRCLE centers.
+
+    Resolves CIRCLE -> AXIS2_PLACEMENT_3D -> CARTESIAN_POINT so two plates with identical outer
+    bounding boxes but shifted hole spacings receive distinct signatures and are never merged.
+    """
+    points: dict[str, tuple[float, float, float]] = {
+        m.group(1): (float(m.group(2)), float(m.group(3)), float(m.group(4)))
+        for m in _STEP_POINT_MAP_RE.finditer(step_text)
+    }
+    axis_to_pt: dict[str, str] = {
+        m.group(1): m.group(2)
+        for m in _STEP_AXIS_MAP_RE.finditer(step_text)
+    }
+    unique_holes: set[tuple[float, float, float, float]] = set()
+    for m in _STEP_CIRCLE_REF_RE.finditer(step_text):
+        axis_id = m.group(1)
+        radius = float(m.group(2))
+        pt_id = axis_to_pt.get(axis_id)
+        if pt_id is None or pt_id not in points:
+            continue
+        x, y, z = points[pt_id]
+        unique_holes.add((_round_half_mm(x), _round_half_mm(y), _round_half_mm(z), _round_half_mm(radius)))
+
+    holes = sorted(unique_holes)
+    radii_bucket = sorted(h[3] for h in holes)
+    distances: list[float] = []
+    for i in range(len(holes)):
+        x1, y1, z1, _ = holes[i]
+        for j in range(i + 1, len(holes)):
+            x2, y2, z2, _ = holes[j]
+            dist = math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2 + (z2 - z1) ** 2)
+            distances.append(_round_half_mm(dist))
+    distances.sort()
+    payload = f"holes={len(holes)}|radii={radii_bucket}|dists={distances}"
+    sig = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16] if holes else "NO_HOLES"
+    return {
+        "hole_count": len(holes),
+        "hole_radii_mm": radii_bucket[:32],
+        "hole_center_distances_mm": distances[:64],
+        "hole_pattern_signature": sig,
+    }
 
 
 def audit_step_file(path: str | Path) -> dict[str, Any]:
@@ -53,13 +110,14 @@ def audit_step_file(path: str | Path) -> dict[str, Any]:
 
     circle_radii = sorted(round(float(r), 3) for r in _STEP_CIRCLE_RE.findall(text))
 
-    # Orientation-invariant sorted bbox dimensions (rounded to 0.5mm bucket) + topology signature
+    # Orientation-invariant sorted bbox dimensions (rounded to 0.5mm bucket) + topology + hole-pattern signature
+    hole_info = extract_hole_pattern_signature(text)
     sorted_dims = sorted([bbox.dx, bbox.dy, bbox.dz]) if bbox else [0.0, 0.0, 0.0]
-    dim_bucket = [round(d * 2.0) / 2.0 for d in sorted_dims]
+    dim_bucket = [_round_half_mm(d) for d in sorted_dims]
     fp_payload = (
         f"dims={dim_bucket}|brep={entities.get('MANIFOLD_SOLID_BREP', 0)}|"
         f"faces={entities.get('ADVANCED_FACE', 0)}|cyl={entities.get('CYLINDRICAL_SURFACE', 0)}|"
-        f"circles={len(circle_radii)}"
+        f"circles={len(circle_radii)}|hole_sig={hole_info['hole_pattern_signature']}"
     )
     geo_fingerprint = hashlib.sha256(fp_payload.encode("utf-8")).hexdigest()[:16]
 
@@ -75,6 +133,9 @@ def audit_step_file(path: str | Path) -> dict[str, Any]:
         "cylindrical_surface_count": entities.get("CYLINDRICAL_SURFACE", 0),
         "plane_count": entities.get("PLANE", 0),
         "circle_radii_mm": circle_radii[:32],
+        "hole_count": hole_info["hole_count"],
+        "hole_center_distances_mm": hole_info["hole_center_distances_mm"],
+        "hole_pattern_signature": hole_info["hole_pattern_signature"],
         "bbox": bbox.to_dict() if bbox else None,
         "sorted_size_mm": [round(v, 3) for v in sorted_dims],
         "geometry_fingerprint": geo_fingerprint,

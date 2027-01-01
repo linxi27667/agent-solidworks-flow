@@ -1,17 +1,17 @@
 # AGENTS.md — agent-solidworks-flow
 
-This repository is a clean-room open-source AI Agent platform (`v0.3.0`) for SolidWorks (2020-2026), EDA-to-mechanical PCB enclosure bridging, sheet-metal/laser costing, mate alignment, offline HTML+SVG reporting, and neutral CAD workflows (`STEP`/`DXF`).
+This repository is a clean-room open-source AI Agent platform (`v0.4.0`) for SolidWorks (2020-2026), ArUco photo-to-DXF contour extraction, structured reverse-engineering survey workflows, pre-modeling kinematic preflight, drawing PDF & freshness verification, hardened sheet-metal/laser quoting, EDA-to-mechanical PCB enclosure bridging, and neutral CAD workflows (`STEP`/`DXF`).
 
 ## Core Engineering Guardrails
-1. **Zero Mandatory Runtime Dependencies**: Core CLI, zero-dependency 30-tool stdio MCP server, OLE closed-file indexer, STEP/DXF/assembly/mate/BOM neutral auditors, sheet-metal/laser calculator, zero-CDN HTML+SVG report generator, EDA-to-mechanical bridge, 10 parametric blocks, process-aware DFM engine, and mock CAD simulator must run on pure Python 3.11+ stdlib. Windows COM live control optionally uses `pywin32`.
+1. **Zero Mandatory Runtime Dependencies**: Core CLI, zero-dependency 36-tool stdio MCP server, OLE closed-file indexer, STEP/DXF/assembly/mate/BOM neutral auditors, ArUco stdlib geometry & SVG board generator, reverse-engineering survey & preflight verifiers, drawing freshness checker, sheet-metal/laser quoter, upstream watchlist validator, zero-CDN HTML+SVG report generator, EDA-to-mechanical bridge, 10 parametric blocks, process-aware DFM engine, and mock CAD simulator must run on pure Python 3.11+ stdlib. Optional extras (`pywin32`, `opencv-contrib-python-headless`, `pillow`, `numpy`, `pymupdf`, `cadquery-ocp`) degrade gracefully when absent.
 2. **Dual-Track CAD Separation**:
-   - Read-heavy batch inspection, duplicate detection, pairwise STEP AABB clearance, hole-mate alignment, BOM consistency, laser DXF profiling & quoting, sheet-metal bend/tonnage calculation, zero-CDN HTML+SVG showcase reports, EDA enclosure compilation, and metadata indexing run headless (`ole_indexer`, `neutral_audit`, `assembly_audit`, `sheet_metal`, `showcase`, `eda_bridge`) without launching SolidWorks GUI.
-   - Parametric modeling, feature updates, assembly mates, and drawing exports run via the dedicated STA COM worker (`com_worker` + `sw_backend`).
-3. **No Fake Success**: Every write operation must be wrapped by policy gating (`AgentPolicyEngine`) and post-execution verification (`NoFakeSuccessVerifier`), checking rebuild errors and geometric/mass delta with automatic rollback on failure.
+   - Read-heavy batch inspection, duplicate detection, ArUco contour extraction, survey table/STEP checks, preflight kinematics, drawing freshness/PDF verification, pairwise STEP AABB clearance, M2-M30 hole-mate alignment, BOM consistency, laser DXF profiling & quoting, sheet-metal bend/tonnage calculation, zero-CDN HTML+SVG showcase reports, EDA enclosure compilation, and upstream watchlist checks run headless without launching SolidWorks GUI.
+   - Parametric modeling, feature updates, assembly mates, and drawing exports run via the dedicated STA COM worker (`com_worker` + `sw_backend`) with `AddToDB` snap-prevention and post-build geometry verification.
+3. **No Fake Success**: Every write operation must be wrapped by policy gating (`AgentPolicyEngine`) and post-execution verification (`NoFakeSuccessVerifier`), checking rebuild errors, read errors, inertia/mass/bbox delta, and confirmed rollback on failure.
 4. **Public Repo Cleanliness**: Never commit proprietary CAD binaries, internal hostnames/IPs, company-private drawings, or credentials. Always keep `tests/test_security_clean.py` passing.
 
 ## Verification Commands
 ```powershell
-uv run ruff check src tests
-uv run python -m pytest -v
+uv run ruff check .
+uv run pytest -v
 ```

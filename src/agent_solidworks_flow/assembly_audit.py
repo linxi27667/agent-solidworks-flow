@@ -21,6 +21,12 @@ METRIC_MATE_TABLE: dict[str, dict[str, float]] = {
     "M12": {"nominal_mm": 12.0, "tap_drill_mm": 10.2, "close_mm": 13.0, "medium_mm": 13.5, "loose_mm": 14.5, "head_diameter_mm": 18.0},
     "M14": {"nominal_mm": 14.0, "tap_drill_mm": 12.0, "close_mm": 15.0, "medium_mm": 15.5, "loose_mm": 16.5, "head_diameter_mm": 21.0},
     "M16": {"nominal_mm": 16.0, "tap_drill_mm": 14.0, "close_mm": 17.0, "medium_mm": 17.5, "loose_mm": 18.5, "head_diameter_mm": 24.0},
+    "M18": {"nominal_mm": 18.0, "tap_drill_mm": 15.5, "close_mm": 19.0, "medium_mm": 20.0, "loose_mm": 21.0, "head_diameter_mm": 27.0},
+    "M20": {"nominal_mm": 20.0, "tap_drill_mm": 17.5, "close_mm": 21.0, "medium_mm": 22.0, "loose_mm": 24.0, "head_diameter_mm": 30.0},
+    "M22": {"nominal_mm": 22.0, "tap_drill_mm": 19.5, "close_mm": 23.0, "medium_mm": 24.0, "loose_mm": 26.0, "head_diameter_mm": 33.0},
+    "M24": {"nominal_mm": 24.0, "tap_drill_mm": 21.0, "close_mm": 25.0, "medium_mm": 26.0, "loose_mm": 28.0, "head_diameter_mm": 36.0},
+    "M27": {"nominal_mm": 27.0, "tap_drill_mm": 24.0, "close_mm": 28.0, "medium_mm": 30.0, "loose_mm": 32.0, "head_diameter_mm": 40.0},
+    "M30": {"nominal_mm": 30.0, "tap_drill_mm": 26.5, "close_mm": 31.0, "medium_mm": 33.0, "loose_mm": 35.0, "head_diameter_mm": 45.0},
 }
 
 _FASTENER_RE = re.compile(r"^(M\d+(?:\.\d+)?)", re.IGNORECASE)
@@ -156,7 +162,7 @@ def _check_hole_pair_compatibility(
 
     if eff_fastener is not None:
         if eff_fastener not in METRIC_MATE_TABLE:
-            issues.append(f"Unsupported metric fastener '{eff_fastener}' (supported: M2-M16).")
+            issues.append(f"Unsupported metric fastener '{eff_fastener}' (supported: M2-M30).")
             return False, issues
         spec = METRIC_MATE_TABLE[eff_fastener]
         min_tap = spec["tap_drill_mm"] - 0.15

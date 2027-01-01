@@ -48,6 +48,8 @@ class MassProperties:
     density_kg_m3: float = 7850.0
     center_of_mass_mm: tuple[float, float, float] = (0.0, 0.0, 0.0)
     bbox: BoundingBox | None = None
+    # Principal moments about the centre of mass; None when the backend does not provide them.
+    inertia_kg_mm2: tuple[float, float, float] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -57,6 +59,7 @@ class MassProperties:
             "density_kg_m3": round(self.density_kg_m3, 2),
             "center_of_mass_mm": [round(v, 4) for v in self.center_of_mass_mm],
             "bbox": self.bbox.to_dict() if self.bbox else None,
+            "inertia_kg_mm2": [round(v, 6) for v in self.inertia_kg_mm2] if self.inertia_kg_mm2 else None,
         }
 
 
@@ -117,6 +120,8 @@ class ModelSnapshot:
     custom_properties: dict[str, str]
     mass_props: MassProperties
     rebuild_issues: list[RebuildIssue] = field(default_factory=list)
+    # What could not be read back ("features: ..." / "mass: ..."); a gap is unknown, never zero.
+    read_errors: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -130,6 +135,7 @@ class ModelSnapshot:
             "custom_properties": dict(self.custom_properties),
             "mass_props": self.mass_props.to_dict(),
             "rebuild_issues": [i.to_dict() for i in self.rebuild_issues],
+            "read_errors": list(self.read_errors),
         }
 
 

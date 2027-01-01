@@ -410,12 +410,12 @@ def test_v03_cli_commands_and_30_mcp_tools(tmp_path: Path, capsys: pytest.Captur
     assert html_out.is_file()
     assert "http://" not in html_out.read_text(encoding="utf-8").lower()
 
-    # MCP: 30 tools total + dispatch roundtrip for all 3 new tools
+    # MCP: 36 tools total + dispatch roundtrip for sheet-metal/mates/showcase tools
     rt = SolidWorksMcpRuntime(mode="mock")
     list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 100, "method": "tools/list"}, rt)
     assert list_resp is not None
     tools = list_resp["result"]["tools"]
-    assert len(tools) == len(TOOLS) == 30
+    assert len(tools) == len(TOOLS) == 36
     names = {t["name"] for t in tools}
     assert {"sw_sheet_metal_calc", "sw_audit_mate_alignment", "sw_generate_showcase"}.issubset(names)
 

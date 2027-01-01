@@ -12,6 +12,7 @@ Zero-dependency engineering calculations covering:
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
@@ -19,10 +20,21 @@ from pathlib import Path
 from typing import Any
 
 from .neutral_audit import audit_dxf_file
+from .quote_basis import (
+    PLACEHOLDER,
+    RATE_LABELS,
+    load_rate_sheet,
+    pick_rate,
+    quantity_breaks,
+)
 
 STANDARD_GRAVITY_M_S2 = 9.80665
 AIR_BEND_FORCE_COEFF = 1.42
 MIN_FLANGE_V_DIE_RATIO = 0.7
+PLACEHOLDER_NOTICE = "Placeholder estimate (unconfirmed)"
+SUSPECTED_MULTI_PART_MASS_RATIO = 2.5
+SUSPECTED_NESTED_SHEET_MASS_RATIO = 5.0
+_THICKNESS_TOL_MM = 0.01
 
 
 @dataclass(frozen=True, slots=True)
@@ -476,6 +488,83 @@ def calculate_sheet_metal_bend(
     }
 
 
+def _coerce_positive_float(val: Any) -> float | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    return num if math.isfinite(num) and num > 0.0 else None
+
+
+def _inspect_part_props_input(
+    part_props: dict[str, Any] | str | Path | None,
+) -> tuple[dict[str, Any] | None, list[str], list[str]]:
+    """Normalize optional CAD part-property metadata and extract hard read failures & cautions.
+
+    Accepts either a single part record dict (with optional `mass_kg`, `thickness_mm`, `material`,
+    `read_errors`, `issues`) or a batch summary dict/JSON path (`failed_count`, `failed`,
+    `incomplete_reasons`, `parts`).
+    """
+    if part_props is None:
+        return None, [], []
+    raw = (
+        json.loads(Path(part_props).read_text(encoding="utf-8-sig"))
+        if isinstance(part_props, (str, Path))
+        else dict(part_props)
+    )
+    if not isinstance(raw, dict):
+        raise ValueError("`part_props` must be a dict or JSON file path.")
+
+    doubts: list[str] = []
+    warnings: list[str] = []
+
+    failed_count = int(raw.get("failed_count") or 0)
+    failed_list = raw.get("failed")
+    if isinstance(failed_list, list):
+        failed_count = max(failed_count, len(failed_list))
+    if failed_count > 0:
+        msg = f"Part property batch has {failed_count} failed read(s); downgrading quote to placeholder."
+        doubts.append(msg)
+        warnings.append(msg)
+
+    incomplete = [str(r).strip() for r in (raw.get("incomplete_reasons") or []) if str(r).strip()]
+    if incomplete or bool(raw.get("is_incomplete")):
+        detail = "; ".join(incomplete) if incomplete else "incomplete part property scan"
+        msg = f"Part property scan is incomplete ({detail}); downgrading quote to placeholder."
+        doubts.append(msg)
+        warnings.append(msg)
+
+    read_errors = [str(e).strip() for e in (raw.get("read_errors") or []) if str(e).strip()]
+    if read_errors:
+        msg = f"Part property read failed ({read_errors[0]}); rejecting model properties and downgrading quote to placeholder."
+        doubts.append(msg)
+        warnings.append(msg)
+        return None, doubts, warnings
+
+    if raw.get("ok") is False or str(raw.get("status") or "").lower() in ("failed", "error", "read_failed"):
+        err_msg = str(raw.get("error") or raw.get("reason") or "part property read failed").strip()
+        msg = f"Part property record failed ({err_msg}); rejecting model properties and downgrading quote to placeholder."
+        doubts.append(msg)
+        warnings.append(msg)
+        return None, doubts, warnings
+
+    part_record = raw
+    if isinstance(raw.get("part"), dict):
+        part_record = raw["part"]
+    elif isinstance(raw.get("parts"), list) and len(raw["parts"]) == 1 and isinstance(raw["parts"][0], dict):
+        part_record = raw["parts"][0]
+        rec_errs = [str(e).strip() for e in (part_record.get("read_errors") or []) if str(e).strip()]
+        if rec_errs:
+            msg = f"Matched part property record has read errors ({rec_errs[0]}); downgrading quote to placeholder."
+            doubts.append(msg)
+            warnings.append(msg)
+            return None, doubts, warnings
+
+    return part_record, doubts, warnings
+
+
 def estimate_laser_quote(
     *,
     dxf_metrics: dict[str, Any] | None = None,
@@ -484,31 +573,47 @@ def estimate_laser_quote(
     pierces: int | None = None,
     width_mm: float | None = None,
     height_mm: float | None = None,
-    material: str = "Q235B",
-    thickness_mm: float = 2.0,
+    material: str | None = "Q235B",
+    thickness_mm: float | None = 2.0,
     quantity: int = 1,
-    machine_hourly_rate: float = 240.0,
+    machine_hourly_rate: float | None = None,
     material_price_per_kg: float | None = None,
     scrap_factor: float = 1.15,
-    nozzle_wear_per_pierce: float = 0.03,
+    nozzle_wear_per_pierce: float | None = None,
     setup_cost: float = 0.0,
     currency: str = "CNY",
+    rate_sheet: dict[str, Any] | str | Path | None = None,
+    quantities: list[int] | None = None,
+    part_props: dict[str, Any] | str | Path | None = None,
 ) -> dict[str, Any]:
-    """Estimate laser cutting pierce time, cut time, sheet area, mass, and cost breakdown."""
+    """Estimate laser cutting pierce time, cut time, sheet area, mass, and cost breakdown.
+
+    Hardened fallback rules (v0.4.0):
+    - Unsourced rates, missing outer frame (square-from-perimeter fallback), abnormal
+      drawing-vs-model weight ratios (2.5x..5.0x multi-part warning, >5.0x nested-sheet
+      rejection), or failed/incomplete part property reads automatically downgrade
+      `price_status` to `"placeholder"` instead of `"confirmed"`.
+    - Explicit `material=None` or `thickness_mm=None` (when not inferable) returns
+      `quotable=False`, `price_status="not_quotable"`, and `cost_breakdown=None`.
+    """
     if dxf_metrics is None and dxf_path is not None:
         dxf_metrics = audit_dxf_file(dxf_path)
 
-    mat = resolve_sheet_metal_material(material)
-    t = _positive_float(thickness_mm, "thickness_mm")
+    sheet = load_rate_sheet(rate_sheet)
     qty = int(quantity)
     if qty < 1:
         raise ValueError(f"'quantity' must be >= 1, got {quantity}.")
     sf = _positive_float(scrap_factor, "scrap_factor")
     if sf < 1.0:
         raise ValueError(f"'scrap_factor' must be >= 1.0, got {sf}.")
-    hourly_rate = _positive_float(machine_hourly_rate, "machine_hourly_rate", allow_zero=True)
+    for label, val in (
+        ("machine_hourly_rate", machine_hourly_rate),
+        ("nozzle_wear_per_pierce", nozzle_wear_per_pierce),
+        ("material_price_per_kg", material_price_per_kg),
+    ):
+        if val is not None:
+            _positive_float(val, label, allow_zero=True)
     setup_val = _positive_float(setup_cost, "setup_cost", allow_zero=True)
-    wear_per_pierce = _positive_float(nozzle_wear_per_pierce, "nozzle_wear_per_pierce", allow_zero=True)
 
     raw_cut = cut_length_mm if cut_length_mm is not None else (dxf_metrics or {}).get("total_cut_length_mm")
     raw_pierces = pierces if pierces is not None else (dxf_metrics or {}).get("estimated_pierces", 1)
@@ -520,18 +625,189 @@ def estimate_laser_quote(
     if eff_pierces < 0:
         raise ValueError(f"'pierces' must be >= 0, got {eff_pierces}.")
 
-    eff_w = float(width_mm if width_mm is not None else (dxf_metrics or {}).get("width_mm", 0.0))
-    eff_h = float(height_mm if height_mm is not None else (dxf_metrics or {}).get("height_mm", 0.0))
-    if eff_w > 0.0 and eff_h > 0.0:
+    raw_w = _coerce_positive_float(width_mm if width_mm is not None else (dxf_metrics or {}).get("width_mm"))
+    raw_h = _coerce_positive_float(height_mm if height_mm is not None else (dxf_metrics or {}).get("height_mm"))
+    bbox_area_val = _coerce_positive_float((dxf_metrics or {}).get("bbox_area_mm2")) if dxf_metrics else None
+    has_real_bbox = False
+    if raw_w is not None and raw_h is not None:
+        eff_w = raw_w
+        eff_h = raw_h
         net_area_mm2 = eff_w * eff_h
-    elif dxf_metrics and float(dxf_metrics.get("bbox_area_mm2", 0.0)) > 0.0:
-        net_area_mm2 = float(dxf_metrics["bbox_area_mm2"])
+        has_real_bbox = True
+    elif bbox_area_val is not None:
+        eff_w = raw_w or 0.0
+        eff_h = raw_h or 0.0
+        net_area_mm2 = bbox_area_val
+        has_real_bbox = True
     else:
         # Approximate square blank perimeter fallback if no bbox provided
         side = eff_cut_len / 4.0
         eff_w = side
         eff_h = side
         net_area_mm2 = side * side
+
+    matched_part, model_doubts, part_props_warnings = _inspect_part_props_input(part_props)
+    part_props_status = "not_provided" if part_props is None else ("matched" if matched_part is not None else "part_read_failed")
+    mass_ratio: float | None = None
+
+    if matched_part is not None:
+        nested_reasons: list[str] = []
+        multi_part_warning: str | None = None
+        border_count = int((dxf_metrics or {}).get("sheet_border_count") or 0)
+        if border_count > 0:
+            nested_reasons.append(f"drawing contains {border_count} full-sheet border(s)")
+
+        part_label = str(matched_part.get("name") or matched_part.get("part_no") or "model_part").strip()
+        model_mass = _coerce_positive_float(matched_part.get("mass_kg"))
+        cand_t = _coerce_positive_float(thickness_mm) if thickness_mm is not None else _coerce_positive_float(matched_part.get("thickness_mm"))
+        cand_mat_name = material or matched_part.get("material") or matched_part.get("material_assigned")
+        cand_density: float | None = 7850.0
+        if cand_mat_name:
+            try:
+                cand_density = resolve_sheet_metal_material(str(cand_mat_name)).density_kg_m3
+            except ValueError:
+                cand_density = None
+
+        if has_real_bbox and model_mass is not None and cand_t is not None and cand_density is not None:
+            est_drawing_mass_kg = (net_area_mm2 * cand_t * 1e-9) * cand_density
+            mass_ratio = round(est_drawing_mass_kg / model_mass, 3)
+            if mass_ratio > SUSPECTED_NESTED_SHEET_MASS_RATIO + 1e-9:
+                nested_reasons.append(
+                    f"estimated drawing mass {est_drawing_mass_kg:.2f} kg is {mass_ratio:.1f}x model part '{part_label}' "
+                    f"({model_mass:g} kg), exceeding {SUSPECTED_NESTED_SHEET_MASS_RATIO:g}x threshold"
+                )
+            elif mass_ratio > SUSPECTED_MULTI_PART_MASS_RATIO + 1e-9:
+                multi_part_warning = (
+                    f"Suspected multi-part drawing: estimated mass {est_drawing_mass_kg:.2f} kg is {mass_ratio:.1f}x "
+                    f"model part '{part_label}' ({model_mass:g} kg), exceeding {SUSPECTED_MULTI_PART_MASS_RATIO:g}x threshold; "
+                    "downgrading quote to placeholder."
+                )
+
+        if nested_reasons:
+            warn_msg = f"Suspected nested full-sheet drawing ({'; '.join(nested_reasons)}); rejecting single-part model properties."
+            part_props_status = "suspected_nested_sheet"
+            matched_part = None
+            part_props_warnings.append(warn_msg)
+            model_doubts.append(warn_msg)
+        elif multi_part_warning:
+            part_props_status = "suspected_multi_part"
+            part_props_warnings.append(multi_part_warning)
+            model_doubts.append(multi_part_warning)
+
+    blockers: list[dict[str, str]] = []
+    verdict = (dxf_metrics or {}).get("verdict")
+    if verdict is not None and (verdict != "PASS" or (dxf_metrics or {}).get("lost_contour")):
+        blockers.append({"code": "DRAWING_NOT_PASSED", "message": f"Drawing inspection verdict is {verdict}."})
+
+    eff_mat_raw = material
+    if eff_mat_raw is None and matched_part is not None:
+        eff_mat_raw = matched_part.get("material") or matched_part.get("material_assigned")
+    mat: SheetMetalMaterial | None = None
+    if eff_mat_raw is None:
+        blockers.append({"code": "MATERIAL_MISSING", "message": "Material is missing and cannot be inferred."})
+    else:
+        mat = resolve_sheet_metal_material(str(eff_mat_raw))
+
+    eff_t_val = thickness_mm
+    if eff_t_val is None and matched_part is not None:
+        eff_t_val = _coerce_positive_float(matched_part.get("thickness_mm"))
+    t: float | None = None
+    if eff_t_val is None:
+        blockers.append({"code": "THICKNESS_MISSING", "message": "Sheet thickness_mm is missing and cannot be inferred."})
+    else:
+        t = _positive_float(eff_t_val, "thickness_mm")
+        if matched_part is not None:
+            model_t = _coerce_positive_float(matched_part.get("thickness_mm"))
+            if model_t is not None and abs(t - model_t) > _THICKNESS_TOL_MM:
+                msg = f"Specified thickness {t:g} mm conflicts with model part thickness {model_t:g} mm; downgrading quote to placeholder."
+                part_props_warnings.append(msg)
+                model_doubts.append(msg)
+
+    cut_length_source = (
+        "manual"
+        if cut_length_mm is not None
+        else str((dxf_metrics or {}).get("cut_length_source") or "measured")
+    )
+    bbox_source = "measured" if has_real_bbox else "cut_length_square_estimate"
+
+    if mat is None or t is None or blockers:
+        reasons = "; ".join(b["message"] for b in blockers)
+        return {
+            "quotable": False,
+            "price_status": "not_quotable",
+            "price_notice": f"Not quotable: {reasons}.",
+            "price_doubts": [b["message"] for b in blockers],
+            "blockers": blockers,
+            "material": mat.name if mat else None,
+            "thickness_mm": round(t, 4) if t is not None else None,
+            "quantity": qty,
+            "currency": currency,
+            "source_dxf": (dxf_metrics or {}).get("name"),
+            "cut_length_mm": round(eff_cut_len, 3),
+            "cut_length_source": cut_length_source,
+            "pierces": eff_pierces,
+            "part_bbox_mm": [round(eff_w, 3), round(eff_h, 3)],
+            "bbox_source": bbox_source,
+            "part_props_status": part_props_status,
+            "part_props_mass_ratio": mass_ratio,
+            "part_props_warnings": part_props_warnings,
+            "cost_breakdown": None,
+            "quantity_breaks": [],
+        }
+
+    rates = {
+        "material_price_per_kg": pick_rate(
+            "material_price_per_kg",
+            sourced=(sheet.get("materials") or {}).get(mat.name.upper()),
+            override=material_price_per_kg,
+            default=mat.default_price_per_kg,
+        ),
+        "machine_hourly_rate": pick_rate(
+            "machine_hourly_rate",
+            sourced=sheet.get("machine_hourly_rate"),
+            override=machine_hourly_rate,
+            default=240.0,
+        ),
+        "gas_hourly_rate": pick_rate(
+            "gas_hourly_rate",
+            sourced=(sheet.get("gas_hourly_rate") or {}).get(mat.assist_gas.upper()),
+            override=None,
+            default=mat.gas_hourly_rate,
+        ),
+        "nozzle_wear_per_pierce": pick_rate(
+            "nozzle_wear_per_pierce",
+            sourced=sheet.get("nozzle_wear_per_pierce"),
+            override=nozzle_wear_per_pierce,
+            default=0.03,
+        ),
+    }
+    hourly_rate = rates["machine_hourly_rate"].value
+    wear_per_pierce = rates["nozzle_wear_per_pierce"].value
+    mat_price_kg = rates["material_price_per_kg"].value
+    gas_rate = rates["gas_hourly_rate"].value
+
+    unsourced = [RATE_LABELS[name] for name, rate in rates.items() if not rate.confirmed]
+    doubts: list[str] = []
+    if unsourced:
+        doubts.append(f"unsourced rate(s): {', '.join(unsourced)}")
+    if cut_length_source == "bbox_perimeter_estimate":
+        doubts.append("cut length estimated from bounding box perimeter")
+    elif cut_length_source == "manual":
+        doubts.append("cut length supplied manually")
+    if not has_real_bbox:
+        doubts.append("missing outer frame bbox; material area estimated as square from cut perimeter")
+    if int((dxf_metrics or {}).get("dangling_endpoint_count") or 0) > 0:
+        doubts.append(
+            f"drawing has {int((dxf_metrics or {})['dangling_endpoint_count'])} dangling endpoint(s); cut length may include non-cut lines"
+        )
+    if int((dxf_metrics or {}).get("sheet_border_count") or 0) > 0:
+        doubts.append(
+            f"drawing contains {int((dxf_metrics or {})['sheet_border_count'])} full-sheet border(s)"
+        )
+    doubts.extend(model_doubts)
+
+    price_status = PLACEHOLDER if doubts else "confirmed"
+    price_notice = f"{PLACEHOLDER_NOTICE}: {'; '.join(doubts)}" if doubts else ""
 
     gross_area_mm2 = net_area_mm2 * sf
     sheet_area_m2 = gross_area_mm2 / 1_000_000.0
@@ -548,20 +824,21 @@ def estimate_laser_quote(
     cut_time_s = eff_cut_len / cut_speed_mm_s
     total_time_s = pierce_time_s + cut_time_s
 
-    mat_price_kg = (
-        mat.default_price_per_kg
-        if material_price_per_kg is None
-        else _positive_float(material_price_per_kg, "material_price_per_kg", allow_zero=True)
-    )
     material_cost = gross_mass_kg * mat_price_kg
     cutting_cost = (cut_time_s / 3600.0) * hourly_rate
     pierce_cost = (pierce_time_s / 3600.0) * hourly_rate + eff_pierces * wear_per_pierce
-    assist_gas_cost = (total_time_s / 3600.0) * mat.gas_hourly_rate
+    assist_gas_cost = (total_time_s / 3600.0) * gas_rate
     setup_amortized = setup_val / qty
-    unit_cost = material_cost + cutting_cost + pierce_cost + assist_gas_cost + setup_amortized
+    processing_unit_cost = material_cost + cutting_cost + pierce_cost + assist_gas_cost
+    unit_cost = processing_unit_cost + setup_amortized
     total_cost = unit_cost * qty
 
     return {
+        "quotable": True,
+        "price_status": price_status,
+        "price_notice": price_notice,
+        "price_doubts": doubts,
+        "blockers": [],
         "material": mat.name,
         "material_category": mat.category,
         "assist_gas": mat.assist_gas,
@@ -570,6 +847,7 @@ def estimate_laser_quote(
         "currency": currency,
         "source_dxf": (dxf_metrics or {}).get("name"),
         "cut_length_mm": round(eff_cut_len, 3),
+        "cut_length_source": cut_length_source,
         "pierces": eff_pierces,
         "cut_speed_mm_per_min": round(cut_speed_mm_min, 2),
         "cut_speed_mm_per_s": round(cut_speed_mm_s, 3),
@@ -578,6 +856,10 @@ def estimate_laser_quote(
         "cut_time_s": round(cut_time_s, 3),
         "total_time_s": round(total_time_s, 3),
         "part_bbox_mm": [round(eff_w, 3), round(eff_h, 3)],
+        "bbox_source": bbox_source,
+        "part_props_status": part_props_status,
+        "part_props_mass_ratio": mass_ratio,
+        "part_props_warnings": part_props_warnings,
         "net_area_mm2": round(net_area_mm2, 2),
         "gross_sheet_area_mm2": round(gross_area_mm2, 2),
         "sheet_area_m2": round(sheet_area_m2, 6),
@@ -586,16 +868,22 @@ def estimate_laser_quote(
         "rates": {
             "machine_hourly_rate": round(hourly_rate, 2),
             "material_price_per_kg": round(mat_price_kg, 2),
-            "gas_hourly_rate": round(mat.gas_hourly_rate, 2),
+            "gas_hourly_rate": round(gas_rate, 2),
             "scrap_factor": round(sf, 3),
         },
+        "rates_basis": {name: rate.to_dict() for name, rate in rates.items()},
         "cost_breakdown": {
             "material_cost": round(material_cost, 4),
             "cutting_cost": round(cutting_cost, 4),
             "pierce_cost": round(pierce_cost, 4),
             "assist_gas_cost": round(assist_gas_cost, 4),
+            "processing_unit_cost": round(processing_unit_cost, 4),
+            "setup_cost_total": round(setup_val, 4),
             "setup_cost_amortized": round(setup_amortized, 4),
             "unit_cost": round(unit_cost, 4),
             "total_cost": round(total_cost, 4),
         },
+        "quantity_breaks": quantity_breaks(
+            quantities, processing_unit_cost=processing_unit_cost, setup_cost=setup_val
+        ),
     }

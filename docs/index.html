@@ -1,0 +1,1186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>agent-solidworks-flow v0.4.0 — Dual-Track SolidWorks AI Agent CLI &amp; 36-Tool MCP</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --paper: #ffffff;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #64748b;
+    --line: #cbd5e1;
+    --line-soft: #e2e8f0;
+    --cobalt: #1d4ed8;
+    --cobalt-soft: #eff6ff;
+    --steel: #0f766e;
+    --steel-soft: #f0fdfa;
+    --pass: #15803d;
+    --pass-bg: #dcfce7;
+    --warn: #b45309;
+    --warn-bg: #fef3c7;
+    --fail: #b91c1c;
+    --fail-bg: #fee2e2;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: var(--sans);
+    color: var(--ink);
+    background-color: var(--bg);
+    background-image:
+      linear-gradient(to right, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
+    background-size: 24px 24px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--cobalt); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre { font-family: var(--mono); }
+
+  /* Top engineering title bar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(255, 255, 255, 0.94);
+    backdrop-filter: blur(6px);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar-inner {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 24px;
+    height: 58px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+  }
+  .brand-mark {
+    width: 26px;
+    height: 26px;
+    border: 1.5px solid var(--ink);
+    display: grid;
+    place-items: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--cobalt-soft);
+    color: var(--cobalt);
+  }
+  .ver-pill {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 2px 7px;
+    border: 1px solid var(--cobalt);
+    color: var(--cobalt);
+    background: var(--cobalt-soft);
+    font-weight: 600;
+  }
+  .nav {
+    display: flex;
+    gap: 18px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .nav a { color: var(--ink-2); }
+  .nav a:hover { color: var(--cobalt); text-decoration: none; }
+
+  .wrap {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 32px 24px 64px;
+  }
+
+  /* Hero section — crisp Swiss engineering sheet */
+  .hero {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-top: 4px solid var(--ink);
+    padding: 32px;
+    margin-bottom: 28px;
+  }
+  .hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--ink-2);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .chip-pass { border-color: #86efac; background: var(--pass-bg); color: var(--pass); }
+  .chip-blue { border-color: #93c5fd; background: var(--cobalt-soft); color: var(--cobalt); }
+  .chip-warn { border-color: #fcd34d; background: var(--warn-bg); color: var(--warn); }
+
+  .hero h1 {
+    margin: 0 0 10px;
+    font-size: clamp(26px, 3.6vw, 38px);
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+    font-weight: 800;
+  }
+  .hero p.lead {
+    margin: 0 0 22px;
+    font-size: 16px;
+    color: var(--ink-2);
+    max-width: 82ch;
+  }
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 15px;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid var(--ink);
+    cursor: pointer;
+    background: var(--paper);
+    color: var(--ink);
+    transition: background 0.12s ease, color 0.12s ease;
+  }
+  .btn-primary {
+    background: var(--ink);
+    color: #ffffff;
+  }
+  .btn-primary:hover {
+    background: var(--cobalt);
+    border-color: var(--cobalt);
+    text-decoration: none;
+  }
+  .btn:hover { background: var(--bg); text-decoration: none; }
+
+  /* KPI Strip */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    border-top: 1px solid var(--line);
+    border-left: 1px solid var(--line);
+  }
+  .kpi {
+    padding: 14px 16px;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    background: var(--bg);
+  }
+  .kpi-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  .kpi-val {
+    font-family: var(--mono);
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--ink);
+    margin: 2px 0;
+  }
+  .kpi-sub { font-size: 12px; color: var(--ink-2); }
+
+  /* Section frame */
+  .section {
+    background: var(--paper);
+    border: 1px solid var(--line);
+    margin-bottom: 24px;
+  }
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+    background: #f8fafc;
+  }
+  .section-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .sec-no {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--cobalt);
+    padding: 2px 6px;
+    border: 1px solid #bfdbfe;
+    background: var(--cobalt-soft);
+  }
+  .section-body { padding: 20px; }
+
+  /* v0.4.0 upgrade cards */
+  .cards-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    border: 1px solid var(--line);
+    padding: 16px;
+    background: var(--paper);
+  }
+  .card h3 {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card p {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: var(--ink-2);
+  }
+  .card .mod-tag {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--steel);
+    background: var(--steel-soft);
+    border: 1px solid #99f6e4;
+    padding: 1px 6px;
+  }
+
+  /* Interactive tabs & controls */
+  .tab-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tab-btn {
+    padding: 6px 11px;
+    font-family: var(--mono);
+    font-size: 12px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  .tab-btn.active {
+    background: var(--ink);
+    color: #ffffff;
+    border-color: var(--ink);
+  }
+  .svg-stage {
+    border: 1px solid var(--line);
+    background: #fcfdff;
+    padding: 12px;
+    overflow-x: auto;
+  }
+  .svg-stage svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 410px;
+  }
+  .caption-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line-soft);
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+
+  /* Interactive Sheet-Metal & Quote Guard Sandbox */
+  .sandbox-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.15fr;
+    gap: 18px;
+  }
+  @media (max-width: 820px) {
+    .sandbox-grid { grid-template-columns: 1fr; }
+    .nav { display: none; }
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .field label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 4px;
+    text-transform: uppercase;
+  }
+  .field input, .field select {
+    width: 100%;
+    padding: 7px 9px;
+    border: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 13px;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    margin-top: 8px;
+    color: var(--ink-2);
+  }
+  .metrics-box {
+    border: 1px solid var(--line);
+    background: var(--bg);
+    padding: 16px;
+  }
+  .metric-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding: 6px 0;
+    border-bottom: 1px dashed var(--line);
+    font-size: 13px;
+  }
+  .metric-row:last-child { border-bottom: 0; }
+  .metric-row .val { font-family: var(--mono); font-weight: 700; }
+  .notice-box {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .notice-pass { border-color: #86efac; background: var(--pass-bg); color: var(--pass); }
+  .notice-warn { border-color: #fcd34d; background: var(--warn-bg); color: var(--warn); }
+  .notice-fail { border-color: #fca5a5; background: var(--fail-bg); color: var(--fail); }
+
+  /* 36-tool MCP explorer */
+  .tool-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .search-input {
+    padding: 7px 11px;
+    border: 1px solid var(--line);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    min-width: 240px;
+  }
+  .tool-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .tool-table th, .tool-table td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line-soft);
+    vertical-align: top;
+  }
+  .tool-table th {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  .tool-name {
+    font-family: var(--mono);
+    font-weight: 600;
+    color: var(--cobalt);
+    white-space: nowrap;
+  }
+  .cat-badge {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 2px 6px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    white-space: nowrap;
+  }
+
+  /* Code blocks */
+  .code-wrap { position: relative; }
+  pre.code {
+    margin: 0;
+    padding: 16px;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-size: 12.5px;
+    overflow-x: auto;
+    line-height: 1.55;
+    border: 1px solid var(--ink);
+  }
+  .copy-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 4px 9px;
+    font-family: var(--mono);
+    font-size: 11px;
+    background: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+    cursor: pointer;
+  }
+  .copy-btn:hover { background: var(--cobalt); border-color: var(--cobalt); }
+
+  footer {
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark">SW</span>
+      <span>agent-solidworks-flow</span>
+      <span class="ver-pill">v0.4.0</span>
+    </div>
+    <nav class="nav">
+      <a href="#architecture">Dual-Track</a>
+      <a href="#upgrades">v0.4.0 Upgrades</a>
+      <a href="#previews">SVG Previews</a>
+      <a href="#sandbox">Quote &amp; Bend Sandbox</a>
+      <a href="#mcp-tools">36 MCP Tools</a>
+      <a href="#quickstart">Quickstart</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <div class="hero-meta">
+      <span class="chip chip-pass">PURE PYTHON 3.11+ STDLIB CORE</span>
+      <span class="chip chip-blue">ZERO MANDATORY DEPENDENCIES</span>
+      <span class="chip">SOLIDWORKS 2020-2026 STA COM</span>
+      <span class="chip">ZERO-CDN SINGLE FILE</span>
+    </div>
+    <h1>Dual-Track SolidWorks &amp; Neutral CAD AI Agent Platform</h1>
+    <p class="lead">
+      Production-hardened CLI and 36-tool zero-dependency MCP server combining headless zero-license CAD
+      auditors (OLE2, STEP, DXF, ArUco photo-to-DXF, survey modeling, kinematic preflight, drawing PDF verification,
+      hardened laser quoting, EDA enclosure bridge) with an AddToDB-guarded, No-Fake-Success STA COM engine.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="#quickstart">CLI &amp; MCP Quickstart</a>
+      <a class="btn" href="#mcp-tools">Browse 36 MCP Tools</a>
+      <a class="btn" href="https://github.com/linxi27667/agent-solidworks-flow" rel="noopener">GitHub Repository</a>
+      <a class="btn" href="https://github.com/linxi27667/agent-solidworks-flow/releases/tag/v0.4.0" rel="noopener">v0.4.0 Release Notes</a>
+    </div>
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">MCP Tools</div>
+        <div class="kpi-val">36</div>
+        <div class="kpi-sub">JSON-RPC 2.0 stdio, UTF-8 locked</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Runtime Deps</div>
+        <div class="kpi-val">0</div>
+        <div class="kpi-sub">Optional pywin32 / cv2 / pymupdf / OCP</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Parametric Blocks</div>
+        <div class="kpi-val">10</div>
+        <div class="kpi-sub">VBA + CadQuery + STEP/DXF + DFM</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Fastener Table</div>
+        <div class="kpi-val">M2-M30</div>
+        <div class="kpi-sub">ISO 273 / 261 tap &amp; clearance</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">COM Guard</div>
+        <div class="kpi-val">AddToDB</div>
+        <div class="kpi-sub">Snap-free + post-build vol/bbox verify</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 01 Dual-Track Architecture -->
+  <section class="section" id="architecture">
+    <div class="section-head">
+      <h2 class="section-title"><span class="sec-no">01</span> Dual-Track CAD Architecture (Zero-License Headless vs. Guarded STA COM)</h2>
+      <span class="chip">IRON RULE: NEVER CONSUME SW LICENSE FOR READ-ONLY AUDITS</span>
+    </div>
+    <div class="section-body">
+      <div class="svg-stage">
+        <svg viewBox="0 0 1120 355" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Dual-Track Architecture Diagram">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+            </marker>
+            <marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+            </marker>
+          </defs>
+          <!-- Client Box -->
+          <rect x="16" y="102" width="180" height="150" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+          <rect x="16" y="102" width="180" height="26" fill="#0f172a"/>
+          <text x="106" y="119" text-anchor="middle" fill="#ffffff" font-family="monospace" font-size="11" font-weight="700">AI AGENT / CLI</text>
+          <text x="28" y="150" fill="#0f172a" font-family="monospace" font-size="11">agent-sw &lt;cmd&gt;</text>
+          <text x="28" y="170" fill="#334155" font-family="sans-serif" font-size="11.5">Claude / Cursor / Codex</text>
+          <text x="28" y="190" fill="#334155" font-family="sans-serif" font-size="11.5">36-Tool Stdio MCP</text>
+          <text x="28" y="210" fill="#1d4ed8" font-family="monospace" font-size="10.5">JSON Envelope + Policy</text>
+          <text x="28" y="232" fill="#15803d" font-family="monospace" font-size="10.5">Zero External SDKs</text>
+
+          <!-- Split lines -->
+          <path d="M 196 146 L 260 146 L 260 88 L 308 88" fill="none" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arr-b)"/>
+          <path d="M 196 206 L 260 206 L 260 264 L 308 264" fill="none" stroke="#334155" stroke-width="1.8" marker-end="url(#arr)"/>
+
+          <!-- Track A: Headless Offline -->
+          <rect x="314" y="16" width="790" height="156" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+          <rect x="314" y="16" width="790" height="24" fill="#1d4ed8"/>
+          <text x="326" y="32" fill="#ffffff" font-family="monospace" font-size="11" font-weight="700">TRACK A — ZERO-LICENSE HEADLESS ENGINE (LINUX / WINDOWS / CI, PURE PYTHON STDLIB)</text>
+
+          <g font-family="monospace" font-size="10.5">
+            <rect x="328" y="52" width="142" height="48" fill="#ffffff" stroke="#93c5fd"/>
+            <text x="336" y="70" fill="#0f172a" font-weight="700">ole_indexer</text>
+            <text x="336" y="88" fill="#475569">CFBF / SW 2026 zip</text>
+
+            <rect x="482" y="52" width="148" height="48" fill="#ffffff" stroke="#93c5fd"/>
+            <text x="490" y="70" fill="#0f172a" font-weight="700">neutral_audit</text>
+            <text x="490" y="88" fill="#475569">STEP hole-sig / DXF</text>
+
+            <rect x="642" y="52" width="142" height="48" fill="#ffffff" stroke="#93c5fd"/>
+            <text x="650" y="70" fill="#0f172a" font-weight="700">aruco_to_dxf</text>
+            <text x="650" y="88" fill="#475569">DLT + 1:1 mm DXF</text>
+
+            <rect x="796" y="52" width="142" height="48" fill="#ffffff" stroke="#93c5fd"/>
+            <text x="804" y="70" fill="#0f172a" font-weight="700">survey + preflight</text>
+            <text x="804" y="88" fill="#475569">CSV / STEP / 2D Kin</text>
+
+            <rect x="950" y="52" width="140" height="48" fill="#ffffff" stroke="#93c5fd"/>
+            <text x="958" y="70" fill="#0f172a" font-weight="700">drawing_verify</text>
+            <text x="958" y="88" fill="#475569">SHA-256 + PDF dims</text>
+
+            <rect x="328" y="110" width="178" height="48" fill="#ffffff" stroke="#93c5fd"/>
+            <text x="336" y="128" fill="#0f172a" font-weight="700">sheet_metal + quote_basis</text>
+            <text x="336" y="146" fill="#475569">BA/BD + Placeholder Guard</text>
+
+            <rect x="518" y="110" width="180" height="48" fill="#ffffff" stroke="#93c5fd"/>
+            <text x="526" y="128" fill="#0f172a" font-weight="700">eda_bridge + assembly</text>
+            <text x="526" y="146" fill="#475569">PCB Box + M2-M30 Mates</text>
+
+            <rect x="710" y="110" width="180" height="48" fill="#ffffff" stroke="#93c5fd"/>
+            <text x="718" y="128" fill="#0f172a" font-weight="700">dfm_audit + showcase</text>
+            <text x="718" y="146" fill="#475569">4 Processes + HTML+SVG</text>
+
+            <rect x="902" y="110" width="188" height="48" fill="#ffffff" stroke="#93c5fd"/>
+            <text x="910" y="128" fill="#0f172a" font-weight="700">upstream_tracker</text>
+            <text x="910" y="146" fill="#475569">SPDX Allowlist + Watchlist</text>
+          </g>
+
+          <!-- Track B: Guarded STA COM -->
+          <rect x="314" y="192" width="790" height="146" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5"/>
+          <rect x="314" y="192" width="790" height="24" fill="#0f172a"/>
+          <text x="326" y="208" fill="#ffffff" font-family="monospace" font-size="11" font-weight="700">TRACK B — GUARDED STA COM &amp; DETERMINISTIC MOCK CAD PIPELINE</text>
+
+          <g font-family="monospace" font-size="10.5">
+            <rect x="328" y="232" width="170" height="86" fill="#ffffff" stroke="#cbd5e1"/>
+            <text x="336" y="252" fill="#0f172a" font-weight="700">AgentPolicyEngine</text>
+            <text x="336" y="272" fill="#475569">4 Trust Tiers</text>
+            <text x="336" y="288" fill="#475569">Protected Dirs</text>
+            <text x="336" y="304" fill="#475569">Review-Before-Run</text>
+
+            <path d="M 498 275 L 522 275" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+
+            <rect x="528" y="232" width="190" height="86" fill="#ffffff" stroke="#cbd5e1"/>
+            <text x="536" y="252" fill="#0f172a" font-weight="700">STAComWorker + Backend</text>
+            <text x="536" y="272" fill="#1d4ed8">AddToDB Snap-Guard</text>
+            <text x="536" y="288" fill="#475569">Post-Build Box/Vol Verify</text>
+            <text x="536" y="304" fill="#475569">Modal Timeout Guard</text>
+
+            <path d="M 718 275 L 742 275" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+
+            <rect x="748" y="232" width="176" height="86" fill="#ffffff" stroke="#cbd5e1"/>
+            <text x="756" y="252" fill="#0f172a" font-weight="700">NoFakeSuccessVerifier</text>
+            <text x="756" y="272" fill="#15803d">Mass/BBox/Inertia Diff</text>
+            <text x="756" y="288" fill="#475569">Read-Error Blocker</text>
+            <text x="756" y="304" fill="#b45309">Verified Undo Rollback</text>
+
+            <path d="M 924 275 L 948 275" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+
+            <rect x="954" y="232" width="136" height="86" fill="#dcfce7" stroke="#15803d"/>
+            <text x="962" y="254" fill="#15803d" font-weight="700">Verified Output</text>
+            <text x="962" y="274" fill="#0f172a">SLDPRT / STEP</text>
+            <text x="962" y="290" fill="#0f172a">DXF / VBA / CQ</text>
+            <text x="962" y="306" fill="#0f172a">HTML+SVG Report</text>
+          </g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 What's New in v0.4.0 -->
+  <section class="section" id="upgrades">
+    <div class="section-head">
+      <h2 class="section-title"><span class="sec-no">02</span> Key Engineering Upgrades in v0.4.0</h2>
+      <span class="chip chip-pass">ALL PURE-STDLIB TESTED IN CI</span>
+    </div>
+    <div class="section-body">
+      <div class="cards-3">
+        <div class="card">
+          <h3>ArUco Photo-to-DXF <span class="mod-tag">aruco_to_dxf.py</span></h3>
+          <p>Pure-stdlib authentic OpenCV <code>DICT_4X4_50</code> A4/A3 SVG calibration boards, 8x8 DLT homography rectification, RDP simplification, Kasa circle fitting, and 1:1 mm DXF output with graceful optional OpenCV/PIL support.</p>
+        </div>
+        <div class="card">
+          <h3>Reverse-Engineering Survey <span class="mod-tag">survey.py</span></h3>
+          <p>Workspace scaffolding, declarative <code>dimensions.csv</code> validator, obsolete/pending dimension lockout, 3-pass field measurement averaging with repeatability spread alerts, dual-OCR CSV diff, and independent STEP verification.</p>
+        </div>
+        <div class="card">
+          <h3>COM Modeling Hardening <span class="mod-tag">sw_backend.py</span></h3>
+          <p><code>AddToDB=True</code> / <code>DisplayWhenAdded=False</code> snap-prevention context manager, post-build box dimension &amp; volume verification, linear-dimension type guards, inertia diffing, and verified undo rollback.</p>
+        </div>
+        <div class="card">
+          <h3>Preflight &amp; Drawing Verify <span class="mod-tag">preflight.py</span></h3>
+          <p>Millisecond pre-CAD checks for slot clearances, fillet/shell/hole/M2-M30 fastener limits, and 2D scissor kinematics—paired with SHA-256 delivery freshness gates and drawing PDF evidence readback.</p>
+        </div>
+        <div class="card">
+          <h3>Hardened Laser Quote Rules <span class="mod-tag">quote_basis.py</span></h3>
+          <p>Explicit rate provenance plus strict fallback downgrades: missing outer bbox, abnormal drawing-to-model mass ratio (2.5x multi-part warning / 5x nested-sheet rejection), or failed part reads downgrade to unconfirmed <code>placeholder</code>.</p>
+        </div>
+        <div class="card">
+          <h3>STEP Hole Signature &amp; Tracker <span class="mod-tag">upstream_tracker.py</span></h3>
+          <p>Rotation/translation-invariant STEP hole-pattern fingerprinting prevents false deduplication of plates with shifted holes, alongside a generic permissive-license CAD upstream watchlist checker.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 Interactive SVG Previews -->
+  <section class="section" id="previews">
+    <div class="section-head">
+      <h2 class="section-title"><span class="sec-no">03</span> Interactive Inline SVG Engineering Previews</h2>
+      <div class="tab-bar" id="svg-tabs">
+        <button class="tab-btn active" data-view="aruco">ArUco Board -&gt; DXF</button>
+        <button class="tab-btn" data-view="plate">Mounting Plate (M12)</button>
+        <button class="tab-btn" data-view="eda">EDA PCB Enclosure</button>
+        <button class="tab-btn" data-view="kin">2D Scissor Preflight</button>
+      </div>
+    </div>
+    <div class="section-body">
+      <div class="svg-stage" id="svg-viewport"></div>
+      <div class="caption-bar">
+        <span id="svg-caption"></span>
+        <span id="svg-meta"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 Interactive Sheet-Metal & Hardened Quote Sandbox -->
+  <section class="section" id="sandbox">
+    <div class="section-head">
+      <h2 class="section-title"><span class="sec-no">04</span> Live Sheet-Metal Bend &amp; Hardened Quote Guard Sandbox</h2>
+      <span class="chip">MIRRORS sheet_metal.py + quote_basis.py EXACTLY</span>
+    </div>
+    <div class="section-body">
+      <div class="sandbox-grid">
+        <div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="sb-mat">Material</label>
+              <select id="sb-mat">
+                <option value="Q235B">Q235B (Rm 410 MPa, K 0.42)</option>
+                <option value="Q355B" selected>Q355B (Rm 520 MPa, K 0.43)</option>
+                <option value="304SS">304SS (Rm 580 MPa, K 0.45)</option>
+                <option value="5052-H32">5052-H32 (Rm 230 MPa, K 0.40)</option>
+                <option value="6061-T6">6061-T6 (Rm 310 MPa, K 0.42)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sb-t">Thickness t (mm)</label>
+              <input id="sb-t" type="number" min="0.5" max="25" step="0.5" value="3.0">
+            </div>
+            <div class="field">
+              <label for="sb-len">Bend Length L (mm)</label>
+              <input id="sb-len" type="number" min="10" max="4000" step="10" value="250">
+            </div>
+            <div class="field">
+              <label for="sb-flange">Shortest Flange (mm)</label>
+              <input id="sb-flange" type="number" min="2" max="500" step="1" value="20">
+            </div>
+            <div class="field">
+              <label for="sb-w">DXF BBox Width (mm)</label>
+              <input id="sb-w" type="number" min="0" max="3000" step="10" value="220">
+            </div>
+            <div class="field">
+              <label for="sb-mass">Model Mass Ref (kg, 0=none)</label>
+              <input id="sb-mass" type="number" min="0" max="500" step="0.1" value="0.7">
+            </div>
+          </div>
+          <label class="check-row"><input id="sb-sourced" type="checkbox" checked> Sourced rate sheet attached (purchase / supplier_quote)</label>
+          <label class="check-row"><input id="sb-readfail" type="checkbox"> Simulate failed CAD part-property read (<code>failed_count &gt; 0</code>)</label>
+        </div>
+        <div class="metrics-box">
+          <div class="metric-row"><span>Recommended V-Die (V)</span><span class="val" id="out-vdie">-</span></div>
+          <div class="metric-row"><span>Min Flange Gate (0.7 x V)</span><span class="val" id="out-flange">-</span></div>
+          <div class="metric-row"><span>90 deg BA / BD / OSSB</span><span class="val" id="out-babd">-</span></div>
+          <div class="metric-row"><span>Air-Bending Press Force</span><span class="val" id="out-force">-</span></div>
+          <div class="metric-row"><span>Drawing vs Model Mass Ratio</span><span class="val" id="out-ratio">-</span></div>
+          <div class="metric-row"><span>Quote Status Gate</span><span class="val" id="out-status">-</span></div>
+          <div id="out-notice" class="notice-box notice-pass"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 Interactive 36-Tool MCP Explorer -->
+  <section class="section" id="mcp-tools">
+    <div class="section-head">
+      <h2 class="section-title"><span class="sec-no">05</span> 36-Tool Zero-Dependency MCP Explorer</h2>
+      <span class="chip chip-blue" id="tool-count-badge">36 / 36 TOOLS</span>
+    </div>
+    <div class="section-body">
+      <div class="tool-controls">
+        <div class="tab-bar" id="tool-cats">
+          <button class="tab-btn active" data-cat="all">All (36)</button>
+          <button class="tab-btn" data-cat="com">Live COM (16)</button>
+          <button class="tab-btn" data-cat="audit">Headless Audit (7)</button>
+          <button class="tab-btn" data-cat="v04">v0.4.0 New (6)</button>
+          <button class="tab-btn" data-cat="design">Design / EDA / Sheet-Metal (7)</button>
+        </div>
+        <input id="tool-search" class="search-input" type="search" placeholder="Filter tools (e.g. aruco, preflight, step)...">
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="tool-table">
+          <thead>
+            <tr>
+              <th>MCP Tool</th>
+              <th>Track</th>
+              <th>Description</th>
+            </tr>
+          </thead>
+          <tbody id="tool-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 06 CLI & MCP Quickstart -->
+  <section class="section" id="quickstart">
+    <div class="section-head">
+      <h2 class="section-title"><span class="sec-no">06</span> CLI &amp; MCP Quickstart</h2>
+      <div class="tab-bar" id="qs-tabs">
+        <button class="tab-btn active" data-qs="cli">v0.4.0 CLI</button>
+        <button class="tab-btn" data-qs="mcp">MCP Config JSON</button>
+        <button class="tab-btn" data-qs="test">Dev &amp; Test</button>
+      </div>
+    </div>
+    <div class="section-body">
+      <div class="code-wrap">
+        <button class="copy-btn" id="copy-qs">Copy</button>
+        <pre class="code" id="qs-code"></pre>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    agent-solidworks-flow v0.4.0 · MIT License · Zero-CDN Offline Single-File Showcase · Built for SolidWorks 2020-2026 &amp; Neutral CAD
+  </footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  // 1. Inline SVG previews
+  var SVG_VIEWS = {
+    aruco: {
+      caption: "ArUco DICT_4X4_50 A4 Board (Pure-Stdlib SVG) -> 8x8 DLT Homography -> 1:1 mm CUT_OUTER / CUT_HOLES DXF",
+      meta: "agent-sw aruco-dxf board --paper a4 --out-dir ./out",
+      svg: '<svg viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg">' +
+        '<rect x="20" y="16" width="230" height="324" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>' +
+        '<text x="135" y="34" text-anchor="middle" font-family="monospace" font-size="10" fill="#0f172a" font-weight="700">A4 CALIBRATION BOARD (210x297mm)</text>' +
+        '<rect x="34" y="42" width="28" height="28" fill="#0f172a"/><rect x="39" y="47" width="6" height="6" fill="#fff"/><rect x="51" y="47" width="6" height="6" fill="#fff"/><rect x="45" y="53" width="6" height="6" fill="#fff"/><rect x="51" y="59" width="6" height="6" fill="#fff"/>' +
+        '<rect x="208" y="42" width="28" height="28" fill="#0f172a"/><rect x="213" y="53" width="18" height="6" fill="#fff"/><rect x="213" y="59" width="6" height="6" fill="#fff"/><rect x="225" y="59" width="6" height="6" fill="#fff"/>' +
+        '<rect x="208" y="298" width="28" height="28" fill="#0f172a"/><rect x="219" y="303" width="12" height="6" fill="#fff"/><rect x="219" y="309" width="12" height="6" fill="#fff"/><rect x="213" y="315" width="12" height="6" fill="#fff"/>' +
+        '<rect x="34" y="298" width="28" height="28" fill="#0f172a"/><rect x="39" y="303" width="6" height="12" fill="#fff"/><rect x="51" y="303" width="6" height="12" fill="#fff"/><rect x="45" y="315" width="6" height="6" fill="#fff"/>' +
+        '<rect x="68" y="76" width="134" height="214" fill="none" stroke="#94a3b8" stroke-dasharray="4,3"/>' +
+        '<polygon points="94,132 184,126 190,238 86,246" fill="#334155" opacity="0.88"/>' +
+        '<circle cx="116" cy="156" r="9" fill="#ffffff"/><circle cx="164" cy="214" r="9" fill="#ffffff"/>' +
+        '<line x1="80" y1="318" x2="190" y2="318" stroke="#0f172a" stroke-width="1.2"/><text x="135" y="313" text-anchor="middle" font-family="monospace" font-size="8.5" fill="#475569">100.0 mm RULER</text>' +
+        '<path d="M 264 178 L 352 178" stroke="#1d4ed8" stroke-width="2"/><polygon points="352,173 364,178 352,183" fill="#1d4ed8"/>' +
+        '<rect x="274" y="136" width="76" height="32" fill="#eff6ff" stroke="#93c5fd"/><text x="312" y="156" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#1d4ed8" font-weight="700">8x8 DLT</text>' +
+        '<rect x="374" y="42" width="248" height="272" fill="#f8fafc" stroke="#1d4ed8" stroke-width="1.5"/>' +
+        '<text x="498" y="64" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#1d4ed8" font-weight="700">RECTIFIED CAD SPACE (Y-UP, mm)</text>' +
+        '<rect x="424" y="102" width="148" height="164" fill="none" stroke="#15803d" stroke-width="2"/>' +
+        '<circle cx="464" cy="226" r="14" fill="none" stroke="#0284c7" stroke-width="2"/>' +
+        '<circle cx="532" cy="142" r="14" fill="none" stroke="#0284c7" stroke-width="2"/>' +
+        '<line x1="424" y1="286" x2="572" y2="286" stroke="#334155"/><text x="498" y="300" text-anchor="middle" font-family="monospace" font-size="10" fill="#0f172a">98.40 mm (origin 0,0)</text>' +
+        '<path d="M 632 178 L 690 178" stroke="#0f172a" stroke-width="2"/><polygon points="690,173 702,178 690,183" fill="#0f172a"/>' +
+        '<rect x="710" y="66" width="230" height="224" fill="#0f172a" stroke="#0f172a"/>' +
+        '<text x="726" y="92" font-family="monospace" font-size="11" fill="#93c5fd" font-weight="700">1:1 mm ASCII DXF OUTPUT</text>' +
+        '<text x="726" y="118" font-family="monospace" font-size="10.5" fill="#e2e8f0">$ACADVER   = AC1024</text>' +
+        '<text x="726" y="138" font-family="monospace" font-size="10.5" fill="#e2e8f0">$INSUNITS  = 4 (mm)</text>' +
+        '<text x="726" y="164" font-family="monospace" font-size="10.5" fill="#86efac">CUT_OUTER  : LWPOLYLINE</text>' +
+        '<text x="726" y="184" font-family="monospace" font-size="10.5" fill="#7dd3fc">CUT_HOLES  : 2x CIRCLE</text>' +
+        '<text x="726" y="210" font-family="monospace" font-size="10.5" fill="#fde68a">Reproj Err : 0.0000 mm</text>' +
+        '<text x="726" y="236" font-family="monospace" font-size="10.5" fill="#cbd5e1">Fits directly into:</text>' +
+        '<text x="726" y="256" font-family="monospace" font-size="10.5" fill="#cbd5e1">- SolidWorks Sketch</text>' +
+        '<text x="726" y="274" font-family="monospace" font-size="10.5" fill="#cbd5e1">- agent-sw laser-quote</text>' +
+        '</svg>'
+    },
+    plate: {
+      caption: "220 x 140 x 12 mm Q355B Mounting Plate — 4x M12 Clearance Holes (D13.5), R6 Fillets, Verified Mass 2.86 kg",
+      meta: "agent-sw design --prompt \"220x140x12mm Q355B mounting plate, 4x M12, R6\"",
+      svg: '<svg viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg">' +
+        '<rect x="24" y="20" width="440" height="320" fill="#ffffff" stroke="#cbd5e1"/>' +
+        '<text x="38" y="40" font-family="monospace" font-size="10.5" fill="#1d4ed8" font-weight="700">VIEW A — TOP ORTHOGRAPHIC (XY)</text>' +
+        '<rect x="94" y="78" width="300" height="190" rx="14" fill="#eff6ff" stroke="#0f172a" stroke-width="2"/>' +
+        '<line x1="80" y1="173" x2="408" y2="173" stroke="#94a3b8" stroke-dasharray="8,4,2,4"/>' +
+        '<line x1="244" y1="64" x2="244" y2="282" stroke="#94a3b8" stroke-dasharray="8,4,2,4"/>' +
+        '<circle cx="134" cy="118" r="11" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>' +
+        '<circle cx="354" cy="118" r="11" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>' +
+        '<circle cx="134" cy="228" r="11" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>' +
+        '<circle cx="354" cy="228" r="11" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>' +
+        '<line x1="94" y1="296" x2="394" y2="296" stroke="#1d4ed8"/><text x="244" y="314" text-anchor="middle" font-family="monospace" font-size="11" fill="#0f172a">220.00 mm (Pitch X = 160.0)</text>' +
+        '<line x1="414" y1="78" x2="414" y2="268" stroke="#1d4ed8"/><text x="430" y="177" font-family="monospace" font-size="11" fill="#0f172a" transform="rotate(-90 430 177)">140.00 mm</text>' +
+        '<rect x="488" y="20" width="448" height="150" fill="#ffffff" stroke="#cbd5e1"/>' +
+        '<text x="502" y="40" font-family="monospace" font-size="10.5" fill="#1d4ed8" font-weight="700">VIEW B — FRONT SECTION (XZ)</text>' +
+        '<rect x="560" y="88" width="300" height="22" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.8"/>' +
+        '<rect x="589" y="88" width="22" height="22" fill="#ffffff" stroke="#0f172a" stroke-dasharray="3,2"/>' +
+        '<rect x="809" y="88" width="22" height="22" fill="#ffffff" stroke="#0f172a" stroke-dasharray="3,2"/>' +
+        '<text x="710" y="136" text-anchor="middle" font-family="monospace" font-size="11" fill="#0f172a">t = 12.00 mm | 4x THRU D13.5 (M12 ISO 273)</text>' +
+        '<rect x="488" y="186" width="448" height="154" fill="#f8fafc" stroke="#cbd5e1"/>' +
+        '<text x="502" y="208" font-family="monospace" font-size="10.5" fill="#15803d" font-weight="700">VERIFICATION SCORECARD (NO-FAKE-SUCCESS)</text>' +
+        '<text x="504" y="236" font-family="monospace" font-size="11.5" fill="#0f172a">AddToDB Snap-Guard : ACTIVE (restored cleanly)</text>' +
+        '<text x="504" y="258" font-family="monospace" font-size="11.5" fill="#0f172a">Post-Build BBox    : 220.0 x 140.0 x 12.0 mm [PASS]</text>' +
+        '<text x="504" y="280" font-family="monospace" font-size="11.5" fill="#0f172a">STEP Hole Signature: 6b4f1a09c2e8d411 (invariant)</text>' +
+        '<text x="504" y="302" font-family="monospace" font-size="11.5" fill="#15803d" font-weight="700">DFM Gate (general) : PASSED (0 errors, 0 rebuild faults)</text>' +
+        '</svg>'
+    },
+    eda: {
+      caption: "EDA-to-Mechanical Enclosure Bridge — Wall Gap >= 1.5 mm, Standoff >= Bot Comp + 1.5 mm, M3 Mate Alignment <= 0.15 mm",
+      meta: "agent-sw eda-enclosure ./board.json --part-name ctrl_box_v1 --out-dir ./out",
+      svg: '<svg viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg">' +
+        '<rect x="24" y="20" width="460" height="320" fill="#ffffff" stroke="#cbd5e1"/>' +
+        '<text x="40" y="40" font-family="monospace" font-size="10.5" fill="#1d4ed8" font-weight="700">ENCLOSURE PLAN + PCB MOUNTING CO-DESIGN</text>' +
+        '<rect x="76" y="68" width="356" height="226" fill="#e2e8f0" stroke="#0f172a" stroke-width="2"/>' +
+        '<rect x="94" y="86" width="320" height="190" fill="#ffffff" stroke="#475569" stroke-width="1.2"/>' +
+        '<rect x="114" y="106" width="280" height="150" fill="#dcfce7" stroke="#15803d" stroke-width="1.8"/>' +
+        '<circle cx="132" cy="124" r="9" fill="#ffffff" stroke="#0f766e" stroke-width="2"/><circle cx="132" cy="124" r="4" fill="#0f172a"/>' +
+        '<circle cx="376" cy="124" r="9" fill="#ffffff" stroke="#0f766e" stroke-width="2"/><circle cx="376" cy="124" r="4" fill="#0f172a"/>' +
+        '<circle cx="132" cy="238" r="9" fill="#ffffff" stroke="#0f766e" stroke-width="2"/><circle cx="132" cy="238" r="4" fill="#0f172a"/>' +
+        '<circle cx="376" cy="238" r="9" fill="#ffffff" stroke="#0f766e" stroke-width="2"/><circle cx="376" cy="238" r="4" fill="#0f172a"/>' +
+        '<rect x="72" y="160" width="24" height="42" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/>' +
+        '<text x="254" y="185" text-anchor="middle" font-family="monospace" font-size="11.5" fill="#15803d" font-weight="700">PCB 100 x 80 x 1.6 mm</text>' +
+        '<text x="254" y="316" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#334155">USB-C Side Cutout | 4x M3 Boss OD 6.4 mm | Gap 2.0 mm</text>' +
+        '<rect x="504" y="20" width="432" height="320" fill="#ffffff" stroke="#cbd5e1"/>' +
+        '<text x="520" y="40" font-family="monospace" font-size="10.5" fill="#1d4ed8" font-weight="700">Z-STACKUP CLEARANCE SECTION</text>' +
+        '<rect x="556" y="76" width="328" height="14" fill="#cbd5e1" stroke="#0f172a"/>' +
+        '<text x="720" y="68" text-anchor="middle" font-family="monospace" font-size="10" fill="#475569">TOP LID (Clearance &gt;= 2.0 mm)</text>' +
+        '<rect x="650" y="122" width="110" height="72" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>' +
+        '<text x="705" y="162" text-anchor="middle" font-family="monospace" font-size="10" fill="#1d4ed8">TALL CAP 12mm</text>' +
+        '<rect x="576" y="194" width="288" height="14" fill="#86efac" stroke="#15803d" stroke-width="1.5"/>' +
+        '<rect x="596" y="208" width="18" height="44" fill="#94a3b8" stroke="#0f172a"/>' +
+        '<rect x="826" y="208" width="18" height="44" fill="#94a3b8" stroke="#0f172a"/>' +
+        '<rect x="684" y="208" width="52" height="18" fill="#fef3c7" stroke="#b45309"/>' +
+        '<rect x="556" y="252" width="328" height="18" fill="#cbd5e1" stroke="#0f172a"/>' +
+        '<text x="720" y="302" text-anchor="middle" font-family="monospace" font-size="11" fill="#15803d" font-weight="700">ALL 6 EDA CLEARANCE GATES: PASS</text>' +
+        '</svg>'
+    },
+    kin: {
+      caption: "Zero-Dependency 2D Scissor Kinematics Preflight — Catches Actuator Stroke Exceedance, Tilt, and Low-Angle Collision Before CAD",
+      meta: "agent-sw preflight ./scissor_preflight.json",
+      svg: '<svg viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg">' +
+        '<rect x="24" y="20" width="560" height="320" fill="#ffffff" stroke="#cbd5e1"/>' +
+        '<text x="40" y="40" font-family="monospace" font-size="10.5" fill="#1d4ed8" font-weight="700">2D SCISSOR KINEMATIC ENVELOPE (12.5 deg - 38.6 deg)</text>' +
+        '<line x1="60" y1="290" x2="540" y2="290" stroke="#0f172a" stroke-width="3"/>' +
+        '<rect x="92" y="114" width="416" height="16" fill="#cbd5e1" stroke="#0f172a" stroke-width="1.5"/>' +
+        '<line x1="120" y1="284" x2="478" y2="134" stroke="#1d4ed8" stroke-width="8" stroke-linecap="round"/>' +
+        '<line x1="478" y1="284" x2="120" y2="134" stroke="#0f766e" stroke-width="8" stroke-linecap="round"/>' +
+        '<line x1="478" y1="284" x2="364" y2="180" stroke="#b45309" stroke-width="6" stroke-linecap="round"/>' +
+        '<circle cx="299" cy="209" r="9" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>' +
+        '<circle cx="478" cy="284" r="7" fill="#0f172a"/><circle cx="120" cy="284" r="7" fill="#ffffff" stroke="#0f172a" stroke-width="2"/>' +
+        '<circle cx="364" cy="180" r="8" fill="#fef3c7" stroke="#b45309" stroke-width="2"/>' +
+        '<text x="380" y="170" font-family="monospace" font-size="10" fill="#b45309" font-weight="700">CYL CLEVIS HEAD (R=25mm)</text>' +
+        '<text x="300" y="98" text-anchor="middle" font-family="monospace" font-size="10.5" fill="#15803d" font-weight="700">PLATFORM LEVEL DIFF = 0.000 mm (&lt;= 1.0 mm)</text>' +
+        '<rect x="604" y="20" width="332" height="320" fill="#f8fafc" stroke="#cbd5e1"/>' +
+        '<text x="620" y="42" font-family="monospace" font-size="10.5" fill="#0f172a" font-weight="700">PREFLIGHT POSE MATRIX</text>' +
+        '<text x="620" y="76" font-family="monospace" font-size="11" fill="#b91c1c" font-weight="700">10.0 deg : COLLISION (+4.2 mm)</text>' +
+        '<text x="620" y="96" font-family="monospace" font-size="10" fill="#64748b">  -&gt; PREFLIGHT_KINEMATIC_COLLISION</text>' +
+        '<line x1="620" y1="112" x2="916" y2="112" stroke="#cbd5e1"/>' +
+        '<text x="620" y="138" font-family="monospace" font-size="11" fill="#15803d" font-weight="700">12.5 deg : PASS | Cyl 211.4 mm</text>' +
+        '<text x="620" y="166" font-family="monospace" font-size="11" fill="#15803d" font-weight="700">28.2 deg : PASS | Cyl 278.9 mm</text>' +
+        '<text x="620" y="194" font-family="monospace" font-size="11" fill="#15803d" font-weight="700">38.6 deg : PASS | Cyl 331.2 mm</text>' +
+        '<line x1="620" y1="214" x2="916" y2="214" stroke="#cbd5e1"/>' +
+        '<text x="620" y="242" font-family="monospace" font-size="10.5" fill="#0f172a">@ID Dimension Refs : Active</text>' +
+        '<text x="620" y="264" font-family="monospace" font-size="10.5" fill="#0f172a">Obsolete ID Guard  : Blocked</text>' +
+        '<text x="620" y="286" font-family="monospace" font-size="10.5" fill="#0f172a">Fastener Table     : M2-M30 ISO</text>' +
+        '<text x="620" y="308" font-family="monospace" font-size="10.5" fill="#1d4ed8">Runtime            : &lt; 2 ms</text>' +
+        '</svg>'
+    }
+  };
+
+  function renderSvg(key) {
+    var item = SVG_VIEWS[key];
+    document.getElementById("svg-viewport").innerHTML = item.svg;
+    document.getElementById("svg-caption").textContent = item.caption;
+    document.getElementById("svg-meta").textContent = item.meta;
+  }
+  document.getElementById("svg-tabs").addEventListener("click", function (e) {
+    var btn = e.target.closest("button[data-view]");
+    if (!btn) return;
+    document.querySelectorAll("#svg-tabs .tab-btn").forEach(function (b) { b.classList.remove("active"); });
+    btn.classList.add("active");
+    renderSvg(btn.getAttribute("data-view"));
+  });
+  renderSvg("aruco");
+
+  // 2. Live Sheet-Metal + Hardened Quote Guard Sandbox
+  var MATS = {
+    "Q235B": { rm: 410, k: 0.42, vRatio: 8, rho: 7850, rRatio: 1.0 },
+    "Q355B": { rm: 520, k: 0.43, vRatio: 8, rho: 7850, rRatio: 1.2 },
+    "304SS": { rm: 580, k: 0.45, vRatio: 10, rho: 7930, rRatio: 1.0 },
+    "5052-H32": { rm: 230, k: 0.40, vRatio: 6, rho: 2680, rRatio: 1.0 },
+    "6061-T6": { rm: 310, k: 0.42, vRatio: 8, rho: 2700, rRatio: 2.0 }
+  };
+
+  function recalcSandbox() {
+    var mKey = document.getElementById("sb-mat").value;
+    var mat = MATS[mKey];
+    var t = Math.max(0.5, parseFloat(document.getElementById("sb-t").value) || 2.0);
+    var bendLen = Math.max(10, parseFloat(document.getElementById("sb-len").value) || 100);
+    var flange = Math.max(1, parseFloat(document.getElementById("sb-flange").value) || 20);
+    var bboxW = Math.max(0, parseFloat(document.getElementById("sb-w").value) || 0);
+    var modelMass = Math.max(0, parseFloat(document.getElementById("sb-mass").value) || 0);
+    var sourced = document.getElementById("sb-sourced").checked;
+    var readFail = document.getElementById("sb-readfail").checked;
+
+    var vDie = mat.vRatio * t;
+    var minFlange = 0.7 * vDie;
+    var ri = mat.rRatio * t;
+    var ba = (Math.PI / 2) * (ri + mat.k * t);
+    var ossb = ri + t;
+    var bd = 2 * ossb - ba;
+    var fKn = 1.42 * mat.rm * bendLen * t * t / (1000 * vDie);
+    var fTon = fKn / 9.80665;
+
+    document.getElementById("out-vdie").textContent = vDie.toFixed(1) + " mm (" + mat.vRatio + "t)";
+    document.getElementById("out-flange").textContent =
+      minFlange.toFixed(2) + " mm " + (flange >= minFlange ? "[PASS]" : "[SHORT: " + flange.toFixed(1) + " mm]");
+    document.getElementById("out-babd").textContent =
+      ba.toFixed(2) + " / " + bd.toFixed(2) + " / " + ossb.toFixed(2) + " mm";
+    document.getElementById("out-force").textContent = fKn.toFixed(1) + " kN (" + fTon.toFixed(2) + " t)";
+
+    var doubts = [];
+    if (!sourced) doubts.push("unsourced rates");
+    if (bboxW <= 0) doubts.push("missing outer frame bbox (square-from-perimeter fallback)");
+    if (readFail) doubts.push("part property read failure (failed_count > 0)");
+
+    var ratioTxt = "N/A";
+    if (bboxW > 0 && modelMass > 0) {
+      var estMass = (bboxW * 140 * t * 1e-9) * mat.rho;
+      var ratio = estMass / modelMass;
+      ratioTxt = ratio.toFixed(2) + "x (" + estMass.toFixed(2) + " / " + modelMass.toFixed(2) + " kg)";
+      if (ratio > 5.0) {
+        doubts.push("suspected nested full-sheet drawing (>5.0x mass ratio)");
+      } else if (ratio > 2.5) {
+        doubts.push("suspected multi-part drawing (2.5x-5.0x mass ratio)");
+      }
+    }
+    document.getElementById("out-ratio").textContent = ratioTxt;
+
+    var statusEl = document.getElementById("out-status");
+    var noticeEl = document.getElementById("out-notice");
+    if (doubts.length === 0) {
+      statusEl.textContent = "CONFIRMED";
+      statusEl.style.color = "#15803d";
+      noticeEl.className = "notice-box notice-pass";
+      noticeEl.textContent = "CONFIRMED: Sourced rate sheet verified, measured DXF bbox present, and part mass ratio normal.";
+    } else {
+      statusEl.textContent = "PLACEHOLDER (UNCONFIRMED)";
+      statusEl.style.color = "#b45309";
+      noticeEl.className = "notice-box notice-warn";
+      noticeEl.textContent = "DOWNGRADED TO PLACEHOLDER: " + doubts.join("; ") + ".";
+    }
+  }
+  ["sb-mat", "sb-t", "sb-len", "sb-flange", "sb-w", "sb-mass", "sb-sourced", "sb-readfail"].forEach(function (id) {
+    document.getElementById(id).addEventListener("input", recalcSandbox);
+    document.getElementById(id).addEventListener("change", recalcSandbox);
+  });
+  recalcSandbox();
+
+  // 3. 36-Tool MCP Catalog
+  var TOOLS = [
+    ["sw_detect_env", "com", "Detect SolidWorks 2020-2026 installs, COM ProgIDs, pywin32, and headless capabilities"],
+    ["sw_connect", "com", "Connect to live SolidWorks STA COM session or deterministic mock CAD simulator"],
+    ["sw_set_policy", "com", "Configure AgentPolicyEngine trust tier and protected directories"],
+    ["sw_new_part", "com", "Create a new parametric part with material & PartNo metadata"],
+    ["sw_open_doc", "com", "Open .SLDPRT/.SLDASM/.SLDDRW silently with full-path ActiveDoc verification"],
+    ["sw_get_snapshot", "com", "Read feature tree, linear dimensions, custom properties, mass, bbox, inertia & read_errors"],
+    ["sw_extrude_box", "com", "Verified boss-extrude box with AddToDB snap-guard & post-build bbox/volume check"],
+    ["sw_extrude_cylinder", "com", "Verified cylindrical/ring extrusion with AddToDB snap-guard"],
+    ["sw_add_hole_pattern", "com", "Verified circular hole pattern cut with auto-rollback on invalid geometry"],
+    ["sw_add_fillet", "com", "Verified edge fillet with span guard and automatic undo rollback"],
+    ["sw_add_sheet_metal_flange", "com", "Verified sheet-metal edge flange with K-factor and bend radius rules"],
+    ["sw_set_dimension", "com", "Parametrically update linear driving dimension (rejects angular/count dims)"],
+    ["sw_set_custom_properties", "com", "Update custom metadata properties (Material, PartNo, Thickness)"],
+    ["sw_check_interference", "com", "Run assembly interference detection and rebuild error diagnostics"],
+    ["sw_export", "com", "Export active model to STEP, DXF, PDF, or STL"],
+    ["sw_capture_viewport", "com", "Capture orthographic/isometric viewport image for visual inspection"],
+    ["sw_ole_index", "audit", "Closed-file OLE2/ZIP indexer for .SLDPRT/.SLDASM/.SLDDRW without opening SW"],
+    ["sw_audit_step", "audit", "Headless ISO-10303-21 STEP parser with invariant hole-pattern signature"],
+    ["sw_dedup_step", "audit", "Detect geometrically duplicate STEP parts across directories"],
+    ["sw_audit_dxf", "audit", "Headless DXF 2D cut perimeter, sheet bbox, pierce count, and hole diameter audit"],
+    ["sw_audit_assembly_clearance", "audit", "Offline pairwise STEP AABB interference & clearance check"],
+    ["sw_audit_bom_consistency", "audit", "Audit BOM rows for missing fields, conflicting duplicates, and Qty <= 0"],
+    ["sw_audit_mate_alignment", "audit", "Verify mounting-hole concentricity and ISO M2-M30 fastener compatibility"],
+    ["sw_dfm_audit", "design", "Process-aware DFM rules (general, sheet_metal, cnc, fdm_3d)"],
+    ["sw_blocks_list", "design", "List 10 parametric mechanical blocks (plate, flange, bracket, tray, DIN rail)"],
+    ["sw_design_prompt", "design", "Compile natural language prompt into CAD model, STEP/DXF, VBA, CadQuery & DFM"],
+    ["sw_api_docs", "design", "Search curated SolidWorks 2020-2026 COM API signatures & unit gotchas"],
+    ["sw_compile_eda_enclosure", "design", "Compile EDA PCB geometry JSON into validated enclosure + DXF/STEP/VBA/CadQuery"],
+    ["sw_sheet_metal_calc", "design", "K-factor BA/BD/OSSB, tonnage, V-die flange gate, and hardened laser quote"],
+    ["sw_generate_showcase", "design", "Generate zero-CDN single-file HTML+SVG mechanical engineering report"],
+    ["sw_aruco_to_dxf", "v04", "ArUco DICT_4X4_50 A4/A3 board generator & 1:1 mm contour/photo-to-DXF pipeline"],
+    ["sw_survey_validate", "v04", "Reverse-engineering workspace init, dimensions.csv validation, form merge & STEP audit"],
+    ["sw_modeling_preflight", "v04", "Pre-modeling clearance, feature limit, M2-M30 fastener & 2D scissor kinematics check"],
+    ["sw_verify_drawing_pdf", "v04", "Drawing PDF freshness, garble, required/forbidden tokens & dimension cross-check"],
+    ["sw_check_delivery_freshness", "v04", "SHA-256 deliverable freshness gate rejecting stale unchanged outputs"],
+    ["sw_check_upstream_watchlist", "v04", "Validate permissive-license open-source CAD upstream watchlist & optional GitHub check"]
+  ];
+  var activeCat = "all";
+
+  function renderTools() {
+    var q = (document.getElementById("tool-search").value || "").trim().toLowerCase();
+    var rows = TOOLS.filter(function (t) {
+      if (activeCat !== "all" && t[1] !== activeCat) return false;
+      if (!q) return true;
+      return t[0].toLowerCase().indexOf(q) !== -1 || t[2].toLowerCase().indexOf(q) !== -1;
+    });
+    document.getElementById("tool-count-badge").textContent = rows.length + " / " + TOOLS.length + " TOOLS";
+    var labels = { com: "STA COM", audit: "Headless Audit", design: "Design / EDA", v04: "v0.4.0 New" };
+    document.getElementById("tool-tbody").innerHTML = rows.map(function (t) {
+      return '<tr><td class="tool-name">' + t[0] + '</td><td><span class="cat-badge">' + labels[t[1]] + '</span></td><td>' + t[2] + '</td></tr>';
+    }).join("");
+  }
+  document.getElementById("tool-cats").addEventListener("click", function (e) {
+    var btn = e.target.closest("button[data-cat]");
+    if (!btn) return;
+    document.querySelectorAll("#tool-cats .tab-btn").forEach(function (b) { b.classList.remove("active"); });
+    btn.classList.add("active");
+    activeCat = btn.getAttribute("data-cat");
+    renderTools();
+  });
+  document.getElementById("tool-search").addEventListener("input", renderTools);
+  renderTools();
+
+  // 4. Quickstart tabs + clipboard copy
+  var QS = {
+    cli: [
+      "# 1. Generate 1:1 mm ArUco A4 calibration board (pure stdlib SVG + optional PNG/PDF)",
+      "uv run agent-sw aruco-dxf board --paper a4 --out-dir ./out/aruco",
+      "uv run agent-sw aruco-dxf from-json ./contours.json --out-dxf ./out/part.dxf",
+      "",
+      "# 2. Reverse-engineering survey workspace, measurement import & independent STEP check",
+      "uv run agent-sw survey init ./survey_job",
+      "uv run agent-sw survey check-table ./survey_job/dimensions.csv",
+      "uv run agent-sw survey import-form ./round1_form.csv ./survey_job/dimensions.csv --apply",
+      "uv run agent-sw survey verify-step ./part.step ./survey_job/dimensions.csv ./checklist.csv",
+      "",
+      "# 3. Pre-modeling kinematic/feature preflight & drawing PDF freshness verification",
+      "uv run agent-sw preflight ./preflight_spec.json",
+      "uv run agent-sw freshness-check ./out/part.step ./out/part.pdf --save-manifest ./out/manifest.json",
+      "uv run agent-sw drawing-verify ./out/part.pdf --require-token PART-101 --forbid-token APPROVED",
+      "",
+      "# 4. Hardened laser quote with sourced rate sheet + open-source upstream watchlist audit",
+      "uv run agent-sw laser-quote ./out/part.dxf --material Q355B --thickness-mm 3 --rate-sheet ./rates.json",
+      "uv run agent-sw upstream-check",
+      "",
+      "# 5. Launch 36-tool zero-dependency stdio MCP server (mock or live Windows SolidWorks)",
+      "uv run agent-sw mcp --mode mock"
+    ].join("\n"),
+    mcp: JSON.stringify({
+      mcpServers: {
+        "agent-solidworks-flow": {
+          command: "uv",
+          args: ["--directory", "/path/to/agent-solidworks-flow", "run", "agent-sw", "mcp", "--mode", "live"]
+        }
+      }
+    }, null, 2),
+    test: [
+      "# Install dev dependencies and run lint + full offline test suite (zero SW license needed)",
+      "uv sync --extra dev",
+      "uv run ruff check .",
+      "uv run pytest -v"
+    ].join("\n")
+  };
+
+  function renderQs(key) {
+    document.getElementById("qs-code").textContent = QS[key];
+  }
+  document.getElementById("qs-tabs").addEventListener("click", function (e) {
+    var btn = e.target.closest("button[data-qs]");
+    if (!btn) return;
+    document.querySelectorAll("#qs-tabs .tab-btn").forEach(function (b) { b.classList.remove("active"); });
+    btn.classList.add("active");
+    renderQs(btn.getAttribute("data-qs"));
+  });
+  document.getElementById("copy-qs").addEventListener("click", function () {
+    var text = document.getElementById("qs-code").textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text);
+    }
+    var btn = document.getElementById("copy-qs");
+    btn.textContent = "Copied";
+    setTimeout(function () { btn.textContent = "Copy"; }, 1200);
+  });
+  renderQs("cli");
+})();
+</script>
+</body>
+</html>

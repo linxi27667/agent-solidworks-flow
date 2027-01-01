@@ -1,7 +1,7 @@
 [project]
 name = "agent-solidworks-flow"
-version = "0.3.0"
-description = "Unified AI Agent CLI & MCP platform for SolidWorks 2020-2026: STA COM worker with modal dialog guards, No-Fake-Success verification & undo rollback, closed-file OLE indexer, headless STEP/DXF/mate/sheet-metal auditors, EDA enclosure bridge, zero-CDN HTML+SVG reports, and 30-tool MCP."
+version = "0.4.0"
+description = "Unified AI Agent CLI & 36-tool zero-dependency MCP platform for SolidWorks 2020-2026: STA COM with AddToDB snap-guard & No-Fake-Success rollback, ArUco photo-to-DXF, survey modeling validation, preflight kinematics, drawing PDF freshness verification, hardened laser quoting, EDA enclosure bridge, and zero-CDN HTML+SVG reports."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
@@ -37,6 +37,14 @@ dependencies = []
 [project.optional-dependencies]
 windows = [
     "pywin32>=306; sys_platform == 'win32'",
+]
+vision = [
+    "opencv-contrib-python-headless>=4.10",
+    "pillow>=10.4",
+    "numpy>=1.26",
+]
+pdf = [
+    "pymupdf>=1.24",
 ]
 dev = [
     "pytest>=8.3.0",

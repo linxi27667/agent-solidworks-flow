@@ -1,37 +1,45 @@
 # agent-solidworks-flow
 
-**Unified AI Agent CLI & Zero-Dependency MCP Platform (v0.3.0) for SolidWorks 2020–2026, EDA-to-Mechanical Enclosure Bridging, Sheet-Metal/Laser Quoting, Mate Auditing, Zero-CDN Reports, and Headless Neutral CAD (`STEP` / `DXF`).**
+**Unified AI Agent CLI & 36-Tool Zero-Dependency MCP Platform (v0.4.0) for SolidWorks 2020–2026, ArUco Photo-to-DXF, Reverse-Engineering Survey Validation, Pre-Modeling Kinematic Preflight, Drawing PDF Freshness Verification, Hardened Laser Quoting, EDA-to-Mechanical Enclosure Bridging, and Headless Neutral CAD (`STEP` / `DXF`).**
 
-[中文文档](./README.md)
+[中文文档](./README.md) · [Interactive Showcase (GitHub Pages)](https://linxi27667.github.io/agent-solidworks-flow/)
 
-## Key Capabilities
+## Key Capabilities (v0.4.0)
 
-1. **STA COM Worker + Modal Dialog Guard (`com_worker.py`)**: Dedicated Single-Threaded Apartment COM worker with bounded call timeouts returning `DIALOG_BLOCKING` instead of deadlocking.
-2. **No-Fake-Success Verification & Auto-Rollback (`verifier.py`)**: Every modeling mutation runs inside a single SolidWorks Undo block, compares before/after mass, bounding box, feature tree, and `What's Wrong` rebuild errors, and rolls back automatically on failure.
-3. **AgentPolicyEngine (`policy.py`)**: Four trust tiers (`read_only`, `plan_only`, `assisted`, `autonomous`), review-before-run execution plans, and protected-directory/released-file guards.
-4. **Closed-File OLE2/CFBF Indexer (`ole_indexer.py`)**: Pure-Python scanner for `.SLDPRT` / `.SLDASM` / `.SLDDRW` libraries without launching SolidWorks (3D/2D pairing coverage, orphan drawings, temp lock files, exact byte duplicates).
-5. **Headless STEP, DXF, Assembly Clearance & BOM Auditors (`neutral_audit.py`)**: Zero-dependency ISO-10303-21 STEP parser & dedup, DXF laser profile analyzer, pairwise STEP AABB interference/clearance check (`audit_assembly_clearance`), and BOM consistency validator (`audit_bom_consistency`).
-6. **EDA-to-Mechanical Enclosure Bridge (`eda_bridge.py`)**: Parses `agent-eda-flow` PCB geometry JSON, validates wall gap (`>= 1.5 mm`), standoff height, lid interior height, boss OD (`>= hole_dia + 2.4`), and `M2`/`M2.5`/`M3`/`M4` fastener clearances, and compiles batch steps, SolidWorks VBA, CadQuery Python, and audit-ready DXF cutout drawings.
-7. **Process-Aware DFM Rules & 10 Parametric Blocks (`dfm_audit.py`, `blocks.py`, `intent_compiler.py`)**: Supports `general`, `sheet_metal`, `cnc`, and `fdm_3d` DFM rules (hole-to-bend `2t+R`, K-factor, laser kerf, web spacing, CNC corner radius & deep pocket ratio, M2–M16 fastener sanity) and 10 blocks including `pcb_enclosure_tray` and `din_rail_bracket`.
-8. **Sheet-Metal Kinematics, Press-Brake Tonnage & Laser Quoting (`sheet_metal.py`)**: Exact K-factor `BA`/`BD`/`OSSB` and multi-bend developed lengths, curated materials (`Q235B`, `Q355B`, `304SS`, `5052-H32`, `6061-T6`), air-bending force (`1.42 * Rm * L * t^2 / (1000 * V)`) + `0.7*V` minimum flange gate, and DXF-driven laser pierce/cut time & cost breakdowns.
-9. **Assembly Mate Alignment Auditor (`assembly_audit.py`)**: Matches mounting holes between two mating parts (e.g., PCB vs enclosure standoffs), checks concentricity `<= tolerance_mm`, flags orphan holes, and validates metric fastener/diameter compatibility.
-10. **Zero-CDN HTML+SVG Mechanical Showcase (`showcase.py`)**: Self-contained offline single-file HTML5 engineering report in crisp Swiss-engineering style with embedded multi-view SVG geometry preview, mass/bbox/DFM scorecard, EDA clearance summary, sheet-metal/laser tables, and BOM table.
-11. **Curated SolidWorks COM API Knowledge Base (`knowledge.py`) & 30-Tool Stdio MCP (`mcp_server.py`)**: Pure Python 3.11+ stdlib core (`pywin32` optional on Windows for live COM), cross-platform deterministic `MockSolidWorksBackend` for CI.
+1. **STA COM Worker + `AddToDB` Snap-Guard & Post-Build Verification (`com_worker.py`, `sw_backend.py`)**: Dedicated Single-Threaded Apartment COM worker with modal timeout protection (`DIALOG_BLOCKING`), `AddToDB=True` / `DisplayWhenAdded=False` sketch snap-prevention, post-build bounding-box & volume verification, linear-dimension type guards, and STA re-entrancy deadlock protection.
+2. **Hardened No-Fake-Success Verification & Confirmed Rollback (`verifier.py`, `protocol.py`)**: Every mutation runs inside a single SolidWorks Undo block, diffs volume, surface area, centroid, bounding box, and principal moments of inertia, blocks on `read_errors` or active-document switches, and verifies rollback actually restored prior model state.
+3. **ArUco-Calibrated Photo-to-DXF (`aruco_to_dxf.py`)**: Pure-stdlib 1:1 mm `DICT_4X4_50` A4/A3 SVG calibration boards, 8x8 DLT homography solver, RDP contour simplification, Kasa least-squares circle fitting, and 1:1 mm `CUT_OUTER`/`CUT_HOLES` DXF output, with optional OpenCV/PIL raster photo rectification.
+4. **Structured Reverse-Engineering / Survey Modeling (`survey.py`)**: Workspace scaffolding (`init_survey_project`), declarative `dimensions.csv` validation, `DimensionTable` lockout on `obsolete`/`pending` IDs, 3-pass field measurement import with repeatability spread alerts, dual-transcription CSV diffing, and independent STEP solid verification (`regex` stdlib or optional OpenCASCADE `ocp`).
+5. **Pre-Modeling Geometric & Kinematic Preflight (`preflight.py`)**: Millisecond zero-dependency checks before opening SolidWorks covering dimension-table integrity, slot/mating clearances, fillet/shell/hole/ISO M2–M30 fastener limits, and 2D scissor/linkage multi-angle stroke, leveling, and anti-collision closure.
+6. **Drawing PDF Readback & Delivery Freshness Gates (`drawing_verify.py`)**: SHA-256 freshness manifests preventing stale deliverables plus drawing PDF readback checks for empty pages, garbled text, required/forbidden tokens, and dimension-table cross-verification (optional `pymupdf` or mockable extractor).
+7. **Sheet-Metal Kinematics & Hardened Laser Quoting (`sheet_metal.py`, `quote_basis.py`)**: Exact K-factor `BA`/`BD`/`OSSB`, press-brake tonnage, `0.7*V` minimum flange gate, rate provenance (`purchase`, `supplier_quote`, `standard_cost`, `placeholder`), quantity breaks, and hardened fallback rules downgrading missing outer frames, abnormal drawing-to-model mass ratios (`2.5x–5x` multi-part warning, `>5x` nested-sheet rejection), or failed part-property reads to unconfirmed `placeholder`.
+8. **Closed-File OLE2 Indexer & Headless STEP/DXF/Mate/BOM Auditors (`ole_indexer.py`, `neutral_audit.py`, `assembly_audit.py`)**: Zero-license `.SLDPRT/.SLDASM/.SLDDRW` library indexing, ISO-10303-21 STEP parsing with translation/rotation-invariant hole-pattern signatures, pairwise AABB clearance checks, ISO M2–M30 hole-mate concentricity checks, and BOM consistency audits.
+9. **EDA-to-Mechanical Bridge, Process-Aware DFM & Zero-CDN HTML+SVG Reports (`eda_bridge.py`, `dfm_audit.py`, `showcase.py`, `blocks.py`)**: Compiles PCB JSON into validated enclosures, audits 4 manufacturing processes (`general`, `sheet_metal`, `cnc`, `fdm_3d`), provides 10 parametric blocks, and renders self-contained Swiss-engineering HTML+SVG reports.
+10. **Open-Source CAD Upstream Tracker (`upstream_tracker.py`, `data/upstream_watchlist.json`) & 36-Tool Stdio MCP (`mcp_server.py`)**: Validates permissive SPDX license allowlists and local targets offline (with optional read-only GitHub HEAD inspection), exposed alongside 35 other tools over UTF-8 JSON-RPC 2.0 stdio MCP.
 
 ## Quick Start
 
 ```bash
 uv run agent-sw env
+uv run agent-sw aruco-dxf board --paper a4 --out-dir ./out/aruco
+uv run agent-sw aruco-dxf from-json ./contours.json --out-dxf ./out/part.dxf
+uv run agent-sw survey init ./survey_job
+uv run agent-sw survey check-table ./survey_job/dimensions.csv
+uv run agent-sw preflight ./preflight_spec.json
+uv run agent-sw freshness-check ./out/part.step ./out/part.pdf --save-manifest ./out/manifest.json
 uv run agent-sw design --prompt "220x140x12mm Q355B mounting plate with M12 holes and R6 fillets" --out-dir ./out/demo
-uv run agent-sw eda-enclosure ./board.json --out-dir ./out/enclosure
-uv run agent-sw sheet-metal-calc --thickness-mm 3 --material Q355B --legs-mm 50 100 50 --bend-length-mm 250
-uv run agent-sw laser-quote ./out/demo/compiled_part_v1.dxf --material Q355B --thickness-mm 12
-uv run agent-sw audit-mates ./mates.json --tolerance-mm 0.15
+uv run agent-sw laser-quote ./out/demo/compiled_part_v1.dxf --material Q355B --thickness-mm 12 --rate-sheet ./rates.json
 uv run agent-sw showcase --block din_rail_bracket --out ./out/report.html
-uv run agent-sw audit-clearance ./out/a.step ./out/b.step --min-clearance-mm 0.5
-uv run agent-sw audit-bom ./bom.json
-uv run agent-sw dfm-audit --block din_rail_bracket --process sheet_metal
+uv run agent-sw upstream-check
 uv run agent-sw mcp --mode mock
+```
+
+## Development & Testing
+
+```bash
+uv sync --extra dev
+uv run ruff check .
+uv run pytest -v
 ```
 
 ## License

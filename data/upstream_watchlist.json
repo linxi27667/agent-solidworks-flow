@@ -1,0 +1,144 @@
+{
+  "schema_version": "1.0",
+  "updated": "2027-01-01",
+  "policy": {
+    "allowed_code_reference_licenses": ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"],
+    "no_vendor_rule": "Never vendor external repositories wholesale; adopt verified engineering patterns via clean-room implementation and track upstream baseline commits.",
+    "clean_room_only_note": "Repositories without a permissive SPDX license are excluded from code reference tracking."
+  },
+  "repos": [
+    {
+      "id": "solidworks-automation-skill",
+      "repo": "wzyn20051216/solidworks-automation-skill",
+      "branch": "main",
+      "license": "MIT",
+      "baseline_sha": "097a56c35784",
+      "baseline_date": "2026-12-29",
+      "absorption_mode": "pattern_absorbed",
+      "adopted_capabilities": [
+        "SHA-256 delivery freshness gate preventing stale artifact reuse",
+        "Exported drawing PDF evidence readback (text, garble, and required dimension checks)"
+      ],
+      "local_targets": [
+        "src/agent_solidworks_flow/drawing_verify.py",
+        "src/agent_solidworks_flow/cli.py"
+      ],
+      "watch_focus": "SolidWorks 2026 COM resilience, entity identity previews, and drawing verification rules"
+    },
+    {
+      "id": "solidworks-skill-swlib",
+      "repo": "andreyermolenko25-boop/solidworks-skill",
+      "branch": "main",
+      "license": "MIT",
+      "baseline_sha": "9e7644f584f0",
+      "baseline_date": "2026-12-10",
+      "absorption_mode": "pattern_absorbed",
+      "adopted_capabilities": [
+        "Session-safe explicit document closing without touching user tabs",
+        "Kinematic assembly preflight and mate verification patterns"
+      ],
+      "local_targets": [
+        "src/agent_solidworks_flow/sw_backend.py",
+        "src/agent_solidworks_flow/preflight.py"
+      ],
+      "watch_focus": "Assembly mate helpers and ISO/ANSI drawing inspection patterns"
+    },
+    {
+      "id": "solidworks-mcp-python",
+      "repo": "andrewbartels1/SolidworksMCP-python",
+      "branch": "main",
+      "license": "MIT",
+      "baseline_sha": "0d7c37ccd739",
+      "baseline_date": "2026-12-27",
+      "absorption_mode": "pattern_absorbed",
+      "adopted_capabilities": [
+        "SolidWorks 2026 COM late-binding parameter and dimension safety patterns"
+      ],
+      "local_targets": [
+        "src/agent_solidworks_flow/sw_backend.py"
+      ],
+      "watch_focus": "SolidWorks 2026 COM API compatibility fixes and design-table updates"
+    },
+    {
+      "id": "gridfinity-tool-studio",
+      "repo": "petercsauer/gridfinity-tool-studio",
+      "branch": "main",
+      "license": "MIT",
+      "baseline_sha": "2125408d08a1",
+      "baseline_date": "2026-11-16",
+      "absorption_mode": "pattern_absorbed",
+      "adopted_capabilities": [
+        "A4/A3 4-corner ArUco calibration board + projective homography 1:1 mm DXF contour extraction"
+      ],
+      "local_targets": [
+        "src/agent_solidworks_flow/aruco_to_dxf.py"
+      ],
+      "watch_focus": "Reflective metal part segmentation and multi-hole contour fitting"
+    },
+    {
+      "id": "build123d-mcp",
+      "repo": "pzfreo/build123d-mcp",
+      "branch": "main",
+      "license": "Apache-2.0",
+      "baseline_sha": "acf061f17e5a",
+      "baseline_date": "2026-12-28",
+      "absorption_mode": "pattern_absorbed",
+      "adopted_capabilities": [
+        "Optional OpenCASCADE (OCP) headless B-Rep STEP volume, hole-distance, and size verification"
+      ],
+      "local_targets": [
+        "src/agent_solidworks_flow/survey.py"
+      ],
+      "watch_focus": "OCP/build123d headless geometry verification and visual inspection"
+    },
+    {
+      "id": "agentscad",
+      "repo": "Kevoyuan/AgentSCAD",
+      "branch": "main",
+      "license": "MIT",
+      "baseline_sha": "3f338f4b7bc7",
+      "baseline_date": "2026-12-29",
+      "absorption_mode": "watch_only",
+      "adopted_capabilities": [
+        "Independent geometry verification and preflight methodology reference"
+      ],
+      "local_targets": [
+        "src/agent_solidworks_flow/survey.py",
+        "src/agent_solidworks_flow/preflight.py"
+      ],
+      "watch_focus": "Orthographic projection HLR diffing and assembly clearance verification"
+    },
+    {
+      "id": "cad-reasoner",
+      "repo": "kulibinai/CADReasoner",
+      "branch": "main",
+      "license": "Apache-2.0",
+      "baseline_sha": "a282d0998b94",
+      "baseline_date": "2026-08-13",
+      "absorption_mode": "watch_only",
+      "adopted_capabilities": [
+        "Multi-view visual inspection feedback loop reference"
+      ],
+      "local_targets": [
+        "src/agent_solidworks_flow/showcase.py"
+      ],
+      "watch_focus": "Multimodal CAD visual verification and parameter correction loops"
+    },
+    {
+      "id": "alisamsam-solidworks-mcp",
+      "repo": "alisamsam/Solidworks-MCP",
+      "branch": "main",
+      "license": "MIT",
+      "baseline_sha": "ee8f42a1a919",
+      "baseline_date": "2026-03-23",
+      "absorption_mode": "watch_only",
+      "adopted_capabilities": [
+        "Tiered COM fallback resilience reference"
+      ],
+      "local_targets": [
+        "src/agent_solidworks_flow/sw_backend.py"
+      ],
+      "watch_focus": "SolidWorks COM feature error fallback patterns"
+    }
+  ]
+}

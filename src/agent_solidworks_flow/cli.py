@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .aruco_to_dxf import contours_to_dxf, extract_contour_to_dxf, generate_calibration_board
 from .assembly_audit import audit_mate_alignment
 from .blocks import instantiate_block, list_blocks
 from .dfm_audit import VALID_DFM_PROCESSES, audit_model_dfm
+from .drawing_verify import check_delivery_freshness, save_freshness_manifest, verify_drawing_pdf
 from .eda_bridge import compile_eda_enclosure
 from .env_detect import detect_host_env
 from .intent_compiler import compile_cad_from_prompt
@@ -27,6 +29,7 @@ from .neutral_audit import (
 )
 from .ole_indexer import index_cad_directory, inspect_sw_file_closed
 from .policy import AgentPolicyEngine, TrustTier
+from .preflight import run_modeling_preflight
 from .protocol import (
     BoundingBox,
     DimensionSpec,
@@ -40,11 +43,24 @@ from .protocol import (
 from .runner import run_batch_steps
 from .sheet_metal import calculate_sheet_metal_bend, estimate_laser_quote
 from .showcase import generate_mechanical_showcase
+from .survey import (
+    check_dimension_table,
+    check_step_against_table,
+    compare_measurement_csvs,
+    import_survey_measurements,
+    init_survey_project,
+    summarize_step_solids,
+)
 from .sw_backend import MockSolidWorksBackend, create_backend
+from .upstream_tracker import check_upstream_watchlist
 
 
 def _emit(payload: dict[str, Any]) -> None:
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    text = json.dumps(payload, ensure_ascii=False, indent=2)
+    try:
+        print(text)
+    except UnicodeEncodeError:
+        print(json.dumps(payload, ensure_ascii=True, indent=2))
 
 
 def _snapshot_from_dict(raw: dict[str, Any]) -> ModelSnapshot:
@@ -283,22 +299,120 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_laser = sub.add_parser(
         "laser-quote",
-        help="Estimate fiber laser cutting pierce/cut time, sheet area, and cost breakdown from DXF or cut metrics.",
+        help="Estimate fiber laser cutting pierce/cut time, sheet area, and hardened cost breakdown.",
     )
     p_laser.add_argument("dxf_path", nargs="?", help="Path to .dxf file")
     p_laser.add_argument("--file", "--dxf", dest="file_path", help="Alternative path flag to .dxf file")
-    p_laser.add_argument("--material", default="Q235B")
-    p_laser.add_argument("--thickness-mm", type=float, default=2.0)
+    p_laser.add_argument("--material", default=None)
+    p_laser.add_argument("--thickness-mm", type=float, default=None)
     p_laser.add_argument("--cut-length-mm", type=float, default=None)
     p_laser.add_argument("--pierces", type=int, default=None)
     p_laser.add_argument("--width-mm", type=float, default=None)
     p_laser.add_argument("--height-mm", type=float, default=None)
     p_laser.add_argument("--quantity", type=int, default=1)
-    p_laser.add_argument("--hourly-rate", type=float, default=240.0)
+    p_laser.add_argument("--hourly-rate", type=float, default=None)
     p_laser.add_argument("--material-price-per-kg", type=float, default=None)
     p_laser.add_argument("--scrap-factor", type=float, default=1.15)
     p_laser.add_argument("--setup-cost", type=float, default=0.0)
     p_laser.add_argument("--currency", default="CNY")
+    p_laser.add_argument("--rate-sheet", default=None, help="Path to sourced rate sheet JSON")
+    p_laser.add_argument("--part-props", default=None, help="Path to CAD part properties JSON for cross-checks")
+    p_laser.add_argument("--quantity-breaks", nargs="+", type=int, default=None)
+    p_laser.add_argument(
+        "--strict-meta",
+        action="store_true",
+        help="Do not fall back to default Q235B / 2.0mm when material or thickness is omitted",
+    )
+
+    p_aruco = sub.add_parser(
+        "aruco-dxf",
+        help="ArUco calibration board generation and 1:1 mm contour/photo-to-DXF extraction.",
+    )
+    aruco_sub = p_aruco.add_subparsers(dest="aruco_action", required=True)
+    p_ab = aruco_sub.add_parser("board", help="Generate printable 1:1 mm A4/A3 ArUco calibration board (SVG + optional PNG/PDF).")
+    p_ab.add_argument("--paper", choices=("a4", "a3"), default="a4")
+    p_ab.add_argument("--dpi", type=int, default=300)
+    p_ab.add_argument("--out-dir", required=True)
+    p_ab.add_argument("--require-raster", action="store_true")
+
+    p_ae = aruco_sub.add_parser("extract", help="Extract 1:1 mm DXF contour & holes from an ArUco-calibrated photo.")
+    p_ae.add_argument("image", help="Path to calibrated photo (JPG/PNG/HEIC)")
+    p_ae.add_argument("--paper", choices=("a4", "a3"), default="a4")
+    p_ae.add_argument("--out-dxf", required=True)
+    p_ae.add_argument("--preview", default=None)
+    p_ae.add_argument("--px-per-mm", type=float, default=10.0)
+    p_ae.add_argument("--simplify-mm", type=float, default=0.25)
+    p_ae.add_argument("--min-area-mm2", type=float, default=25.0)
+    p_ae.add_argument("--threshold", type=int, default=None)
+    p_ae.add_argument("--invert", action="store_true")
+
+    p_aj = aruco_sub.add_parser("from-json", help="Pure-stdlib contour/homography JSON to 1:1 mm DXF pipeline.")
+    p_aj.add_argument("contours_json", help="JSON file with outer_contour, optional hole_contours & marker_px_by_id")
+    p_aj.add_argument("--out-dxf", required=True)
+    p_aj.add_argument("--paper", choices=("a4", "a3"), default="a4")
+    p_aj.add_argument("--simplify-mm", type=float, default=0.25)
+
+    p_survey = sub.add_parser(
+        "survey",
+        help="Structured reverse-engineering / survey modeling workspace, measurement form, and STEP verification.",
+    )
+    survey_sub = p_survey.add_subparsers(dest="survey_action", required=True)
+    p_si = survey_sub.add_parser("init", help="Initialize standard reverse-engineering workspace and dimensions.csv.")
+    p_si.add_argument("root")
+    p_sc = survey_sub.add_parser("check-table", help="Validate declarative dimensions.csv table.")
+    p_sc.add_argument("table_csv")
+    p_smf = survey_sub.add_parser("import-form", help="Validate and merge field measurement form CSV into dimensions.csv.")
+    p_smf.add_argument("form_csv")
+    p_smf.add_argument("table_csv")
+    p_smf.add_argument("--apply", action="store_true", help="Write changes to table_csv after timestamped backup")
+    p_smf.add_argument("--review-diff-threshold-mm", type=float, default=1.0)
+    p_smf.add_argument("--repeat-spread-tol-mm", type=float, default=0.5)
+    p_scmp = survey_sub.add_parser("compare-csv", help="Compare two independent measurement/OCR CSVs cell by cell.")
+    p_scmp.add_argument("csv_a")
+    p_scmp.add_argument("csv_b")
+    p_svs = survey_sub.add_parser("verify-step", help="Verify STEP solids independently against dimensions.csv + checklist.")
+    p_svs.add_argument("step_path")
+    p_svs.add_argument("table_csv")
+    p_svs.add_argument("checklist_csv")
+    p_svs.add_argument("--tolerance-mm", type=float, default=0.05)
+    p_svs.add_argument("--volume-tolerance-rel", type=float, default=0.01)
+    p_svs.add_argument("--backend", choices=("auto", "regex", "ocp"), default="auto")
+    p_ssum = survey_sub.add_parser("summarize-step", help="Summarize STEP solids grouped by part name.")
+    p_ssum.add_argument("step_path")
+    p_ssum.add_argument("--backend", choices=("auto", "regex", "ocp"), default="auto")
+
+    p_pre = sub.add_parser(
+        "preflight",
+        help="Run zero-dependency pre-modeling clearance, feature limit, and 2D kinematic preflight checks.",
+    )
+    p_pre.add_argument("spec_json", help="Path to preflight JSON specification")
+
+    p_drv = sub.add_parser(
+        "drawing-verify",
+        help="Verify exported drawing PDF freshness, legibility, required/forbidden tokens, and dimensions.",
+    )
+    p_drv.add_argument("pdf_path", help="Path to exported drawing PDF")
+    p_drv.add_argument("--require-token", action="append", default=[], dest="required_tokens")
+    p_drv.add_argument("--forbid-token", action="append", default=[], dest="forbidden_tokens")
+    p_drv.add_argument("--table-csv", default=None, help="Optional dimensions.csv for dimension cross-check")
+    p_drv.add_argument("--require-dim", action="append", default=[], dest="required_dim_ids")
+    p_drv.add_argument("--previous-sha256", default=None)
+
+    p_fresh = sub.add_parser(
+        "freshness-check",
+        help="Verify deliverable files exist, are non-empty, and changed relative to baseline SHA-256 manifest.",
+    )
+    p_fresh.add_argument("paths", nargs="+", help="Deliverable file paths to verify")
+    p_fresh.add_argument("--baseline-json", default=None, help="Optional baseline SHA-256 manifest JSON")
+    p_fresh.add_argument("--save-manifest", default=None, help="Optional path to save refreshed SHA-256 manifest")
+
+    p_up = sub.add_parser(
+        "upstream-check",
+        help="Validate open-source CAD upstream watchlist and optionally check GitHub HEAD commits.",
+    )
+    p_up.add_argument("--watchlist", default=None, help="Path to upstream_watchlist.json")
+    p_up.add_argument("--repo-root", default=None, help="Repository root for local_targets check")
+    p_up.add_argument("--online", action="store_true", help="Query GitHub REST API (default is offline validation)")
 
     p_mates = sub.add_parser(
         "audit-mates",
@@ -501,23 +615,133 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "laser-quote":
             dxf_src = args.file_path or args.dxf_path
+            eff_mat = args.material if (args.material is not None or args.strict_meta) else "Q235B"
+            eff_t = args.thickness_mm if (args.thickness_mm is not None or args.strict_meta) else 2.0
             res_lq = estimate_laser_quote(
                 dxf_path=dxf_src,
                 cut_length_mm=args.cut_length_mm,
                 pierces=args.pierces,
                 width_mm=args.width_mm,
                 height_mm=args.height_mm,
-                material=args.material,
-                thickness_mm=args.thickness_mm,
+                material=eff_mat,
+                thickness_mm=eff_t,
                 quantity=args.quantity,
                 machine_hourly_rate=args.hourly_rate,
                 material_price_per_kg=args.material_price_per_kg,
                 scrap_factor=args.scrap_factor,
                 setup_cost=args.setup_cost,
                 currency=args.currency,
+                rate_sheet=args.rate_sheet,
+                quantities=args.quantity_breaks,
+                part_props=args.part_props,
             )
-            _emit(make_envelope("laser-quote", data=res_lq))
+            _emit(make_envelope("laser-quote", ok=bool(res_lq.get("quotable", True)), data=res_lq))
+            return 0 if res_lq.get("quotable", True) else 1
+        if args.command == "aruco-dxf":
+            if args.aruco_action == "board":
+                data = generate_calibration_board(
+                    args.out_dir,
+                    paper=args.paper,
+                    dpi=args.dpi,
+                    require_raster=args.require_raster,
+                )
+            elif args.aruco_action == "extract":
+                data = extract_contour_to_dxf(
+                    args.image,
+                    args.out_dxf,
+                    paper=args.paper,
+                    px_per_mm=args.px_per_mm,
+                    simplify_mm=args.simplify_mm,
+                    min_area_mm2=args.min_area_mm2,
+                    threshold=args.threshold,
+                    invert=args.invert,
+                    preview_path=args.preview,
+                )
+            else:
+                payload = json.loads(Path(args.contours_json).read_text(encoding="utf-8-sig"))
+                data = contours_to_dxf(
+                    payload["outer_contour"],
+                    payload.get("hole_contours", ()),
+                    args.out_dxf,
+                    marker_px_by_id=payload.get("marker_px_by_id"),
+                    paper=str(payload.get("paper") or args.paper),
+                    simplify_mm=float(payload.get("simplify_mm", args.simplify_mm)),
+                )
+            _emit(make_envelope(f"aruco-dxf:{args.aruco_action}", data=data))
             return 0
+        if args.command == "survey":
+            if args.survey_action == "init":
+                data = init_survey_project(args.root)
+                _emit(make_envelope("survey:init", data=data))
+                return 0
+            if args.survey_action == "check-table":
+                data = check_dimension_table(args.table_csv)
+                _emit(make_envelope("survey:check-table", ok=bool(data["passed"]), data=data))
+                return 0 if data["passed"] else 1
+            if args.survey_action == "import-form":
+                data = import_survey_measurements(
+                    args.form_csv,
+                    args.table_csv,
+                    apply=args.apply,
+                    review_diff_threshold_mm=args.review_diff_threshold_mm,
+                    repeat_spread_tol_mm=args.repeat_spread_tol_mm,
+                )
+                ok = bool(data["post_check"]["passed"]) and not data["ambiguous"]
+                _emit(make_envelope("survey:import-form", ok=ok, data=data))
+                return 0 if ok else 1
+            if args.survey_action == "compare-csv":
+                data = compare_measurement_csvs(args.csv_a, args.csv_b)
+                _emit(make_envelope("survey:compare-csv", ok=bool(data["passed"]), data=data))
+                return 0 if data["passed"] else 1
+            if args.survey_action == "verify-step":
+                data = check_step_against_table(
+                    args.step_path,
+                    args.table_csv,
+                    args.checklist_csv,
+                    tolerance_mm=args.tolerance_mm,
+                    volume_tolerance_rel=args.volume_tolerance_rel,
+                    backend=args.backend,
+                )
+                _emit(make_envelope("survey:verify-step", ok=bool(data["passed"]), data=data))
+                return 0 if data["passed"] else 1
+            data = summarize_step_solids(args.step_path, backend=args.backend)
+            _emit(make_envelope("survey:summarize-step", data=data))
+            return 0
+        if args.command == "preflight":
+            data = run_modeling_preflight(args.spec_json)
+            _emit(make_envelope("preflight", ok=bool(data["passed"]), data=data))
+            return 0 if data["passed"] else 1
+        if args.command == "drawing-verify":
+            data = verify_drawing_pdf(
+                args.pdf_path,
+                required_tokens=args.required_tokens,
+                forbidden_tokens=args.forbidden_tokens,
+                table_csv=args.table_csv,
+                required_dim_ids=args.required_dim_ids,
+                previous_sha256=args.previous_sha256,
+            )
+            _emit(make_envelope("drawing-verify", ok=bool(data["passed"]), data=data))
+            return 0 if data["passed"] else 1
+        if args.command == "freshness-check":
+            baseline = (
+                json.loads(Path(args.baseline_json).read_text(encoding="utf-8-sig"))
+                if args.baseline_json
+                else None
+            )
+            data = check_delivery_freshness(args.paths, baseline_hashes=baseline)
+            if args.save_manifest and data["passed"]:
+                data["saved_manifest"] = args.save_manifest
+                save_freshness_manifest(args.paths, args.save_manifest)
+            _emit(make_envelope("freshness-check", ok=bool(data["passed"]), data=data))
+            return 0 if data["passed"] else 1
+        if args.command == "upstream-check":
+            data = check_upstream_watchlist(
+                args.watchlist,
+                repo_root=args.repo_root,
+                offline=not args.online,
+            )
+            _emit(make_envelope("upstream-check", ok=bool(data["passed"]), data=data))
+            return 0 if data["passed"] else 1
         if args.command == "audit-mates":
             if args.part_a_path and args.part_b_path:
                 raw_a = json.loads(Path(args.part_a_path).read_text(encoding="utf-8"))
