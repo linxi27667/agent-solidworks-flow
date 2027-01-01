@@ -15,6 +15,7 @@ from .assembly_audit import audit_mate_alignment
 from .blocks import instantiate_block, list_blocks
 from .dfm_audit import VALID_DFM_PROCESSES, audit_model_dfm
 from .drawing_verify import check_delivery_freshness, save_freshness_manifest, verify_drawing_pdf
+from .eda_assembly import VALID_ENCLOSURE_STYLES, compile_eda_assembly
 from .eda_bridge import compile_eda_enclosure
 from .env_detect import detect_host_env
 from .intent_compiler import compile_cad_from_prompt
@@ -52,6 +53,7 @@ from .survey import (
     summarize_step_solids,
 )
 from .sw_backend import MockSolidWorksBackend, create_backend
+from .tolerance_stack import VALID_PASS_CRITERIA, analyze_tolerance_stack
 from .upstream_tracker import check_upstream_watchlist
 
 
@@ -262,6 +264,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_eda.add_argument("--params-json", help="Optional JSON overrides for enclosure clearances/thickness")
     p_eda.add_argument("--strict", action="store_true", help="Exit non-zero if clearance validation fails")
 
+    p_eda_assy = sub.add_parser(
+        "eda-assembly",
+        help=(
+            "End-to-end EDA-to-2-part-enclosure assembly compiler: generates matched Base Tray + Top Lid, "
+            "flat-pattern DXFs, CadQuery, SolidWorks VBA, BOM, and 6-gate closed-loop verification + HTML+SVG dossier."
+        ),
+    )
+    p_eda_assy.add_argument("input_path", nargs="?", help="Path to PCB board envelope JSON")
+    p_eda_assy.add_argument("--input", dest="input_flag", help="Alternative path flag (or '-' for stdin)")
+    p_eda_assy.add_argument("--assembly-name", default="pcb_enclosure_assy_v1")
+    p_eda_assy.add_argument("--style", choices=list(VALID_ENCLOSURE_STYLES), default="sheet_metal_2pc")
+    p_eda_assy.add_argument("--material", default=None, help="5052-H32 | 6061-T6 | Q235B | Q355B | 304SS")
+    p_eda_assy.add_argument("--thickness-mm", type=float, default=None)
+    p_eda_assy.add_argument("--params-json", help="JSON overrides for enclosure clearances/standoff/lid interior")
+    p_eda_assy.add_argument("--lid-params-json", help="JSON overrides for lid fit clearance, skirt, fastener, or offset")
+    p_eda_assy.add_argument("--tolerance-preset", default=None, help="sheet_metal_standard | sheet_metal_tight | cnc_precision")
+    p_eda_assy.add_argument("--tolerance-overrides-json", help="JSON overrides for individual tolerance parameters")
+    p_eda_assy.add_argument("--criterion", choices=list(VALID_PASS_CRITERIA), default="rss")
+    p_eda_assy.add_argument("--mate-tolerance-mm", type=float, default=0.15)
+    p_eda_assy.add_argument("--rate-sheet", default=None, help="Optional sourced laser rate sheet JSON")
+    p_eda_assy.add_argument("--quantity", type=int, default=1)
+    p_eda_assy.add_argument("--currency", default="CNY")
+    p_eda_assy.add_argument("--out-dir", help="Output directory for Base/Lid STEP & flat DXFs, CadQuery, VBA, BOM & dossier")
+    p_eda_assy.add_argument("--strict", action="store_true", help="Exit non-zero if any of the 6 closed-loop gates fail")
+
+    p_tol = sub.add_parser(
+        "tolerance-stack",
+        help="Run 1D Worst-Case, RSS (3-sigma), and Modified-RSS (Bender) tolerance stack-up analysis with Cpk & PPM.",
+    )
+    p_tol.add_argument("input_path", nargs="?", help="Path to tolerance stack-up JSON spec (or '-' for stdin)")
+    p_tol.add_argument("--file", dest="file_path", help="Alternative path flag to tolerance stack JSON")
+    p_tol.add_argument("--criterion", choices=list(VALID_PASS_CRITERIA), default="worst_case")
+    p_tol.add_argument("--sigma-level", type=float, default=3.0)
+    p_tol.add_argument("--bender-factor", type=float, default=1.5)
+    p_tol.add_argument("--out-html", default=None, help="Optional zero-CDN HTML+SVG tolerance report path")
+    p_tol.add_argument("--strict", action="store_true", help="Exit non-zero if any tolerance loop fails")
+
     p_blocks = sub.add_parser("blocks", help="List or instantiate parametric mechanical blocks.")
     p_blocks.add_argument("--id", dest="block_id", help="Block ID to instantiate")
     p_blocks.add_argument("--name", dest="part_name", help="Output part name")
@@ -439,6 +478,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_show.add_argument("--mate-audit-json", default=None)
     p_show.add_argument("--clearance-json", default=None)
     p_show.add_argument("--bom-json", default=None)
+    p_show.add_argument("--tolerance-json", default=None)
+    p_show.add_argument("--assembly-json", default=None)
     p_show.add_argument("--block", dest="block_id", default=None, help="Instantiate block and render showcase")
     p_show.add_argument("--prompt", default=None, help="Compile natural-language design prompt and render showcase")
 
@@ -553,6 +594,57 @@ def main(argv: list[str] | None = None) -> int:
             )
             _emit(make_envelope("eda-enclosure", data=res))
             return 0
+        if args.command == "eda-assembly":
+            raw_in = args.input_flag or args.input_path
+            if raw_in and raw_in != "-":
+                eda_raw = Path(raw_in).read_text(encoding="utf-8-sig")
+            else:
+                eda_raw = sys.stdin.read()
+            enc_overrides = json.loads(args.params_json) if args.params_json else None
+            lid_overrides = json.loads(args.lid_params_json) if args.lid_params_json else None
+            tol_overrides = json.loads(args.tolerance_overrides_json) if args.tolerance_overrides_json else None
+            res = compile_eda_assembly(
+                eda_raw,
+                assembly_name=args.assembly_name,
+                enclosure_style=args.style,
+                material=args.material,
+                sheet_thickness_mm=args.thickness_mm,
+                enclosure_params=enc_overrides,
+                lid_params=lid_overrides,
+                tolerance_preset=args.tolerance_preset,
+                tolerance_overrides=tol_overrides,
+                tolerance_criterion=args.criterion,
+                mate_tolerance_mm=args.mate_tolerance_mm,
+                rate_sheet=args.rate_sheet,
+                quantity=args.quantity,
+                currency=args.currency,
+                out_dir=args.out_dir,
+                strict=args.strict,
+            )
+            _emit(make_envelope("eda-assembly", ok=bool(res["overall_passed"]), data=res))
+            return 0 if (res["overall_passed"] or not args.strict) else 1
+        if args.command == "tolerance-stack":
+            raw_src = args.file_path or args.input_path
+            if raw_src and raw_src != "-":
+                spec_input: Any = Path(raw_src)
+            else:
+                spec_input = sys.stdin.read()
+            res_tol = analyze_tolerance_stack(
+                spec_input,
+                default_pass_criterion=args.criterion,
+                default_sigma_level=args.sigma_level,
+                default_bender_factor=args.bender_factor,
+            )
+            if args.out_html:
+                dossier = generate_mechanical_showcase(
+                    title=f"1D Tolerance Stack-Up Report — {res_tol['assembly_name']}",
+                    part_name=res_tol["assembly_name"],
+                    tolerance_stack=res_tol,
+                    out_path=args.out_html,
+                )
+                res_tol["out_html"] = dossier["out_path"]
+            _emit(make_envelope("tolerance-stack", ok=bool(res_tol["passed"]), data=res_tol))
+            return 0 if (res_tol["passed"] or not args.strict) else 1
         if args.command == "blocks":
             if not args.block_id:
                 _emit(make_envelope("blocks", data={"blocks": list_blocks()}))
@@ -777,6 +869,8 @@ def main(argv: list[str] | None = None) -> int:
             lq_data = _load_json_arg(args.laser_quote_json)
             mate_data = _load_json_arg(args.mate_audit_json)
             clr_data = _load_json_arg(args.clearance_json)
+            tol_data = _load_json_arg(args.tolerance_json)
+            assy_data = _load_json_arg(args.assembly_json)
             bom_rows_data = _load_bom_rows(Path(args.bom_json)) if args.bom_json else None
 
             if args.prompt:
@@ -802,6 +896,8 @@ def main(argv: list[str] | None = None) -> int:
                 mate_audit=mate_data,
                 clearance_audit=clr_data,
                 bom_rows=bom_rows_data,
+                tolerance_stack=tol_data,
+                assembly_result=assy_data,
                 report_data=bundle,
                 out_path=args.out_path,
             )

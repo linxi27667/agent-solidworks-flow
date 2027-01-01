@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .neutral_audit import audit_bom_consistency
 from .protocol import ModelSnapshot
 
@@ -439,6 +440,258 @@ def _render_multiview_svg(ctx: dict[str, Any]) -> str:
     return "\n".join(svg_parts)
 
 
+def _render_tolerance_svg(tolerance_stack: dict[str, Any]) -> str:
+    """Render an inline Swiss-engineering SVG tolerance margin chart (WC vs RSS vs Target)."""
+    loops = tolerance_stack.get("loops") or []
+    if not loops:
+        return ""
+    row_h = 34
+    top_pad = 36
+    bot_pad = 30
+    height = top_pad + len(loops) * row_h + bot_pad
+    left_w = 240
+    right_w = 195
+    chart_w = 960 - left_w - right_w
+
+    vals: list[float] = [0.0]
+    for lp in loops:
+        wc = lp.get("worst_case") or {}
+        vals.extend([float(wc.get("min_mm", 0.0)), float(wc.get("max_mm", 0.0))])
+        if lp.get("target_min_mm") is not None:
+            vals.append(float(lp["target_min_mm"]))
+        if lp.get("target_max_mm") is not None:
+            vals.append(float(lp["target_max_mm"]))
+    v_min = min(vals) - 0.35
+    v_max = max(vals) + 0.35
+    span = max(v_max - v_min, 1.0)
+
+    def _x(val: float) -> float:
+        return left_w + ((val - v_min) / span) * chart_w
+
+    x_zero = _x(0.0)
+    parts: list[str] = [
+        f'<svg viewBox="0 0 960 {height}" class="cad-svg" role="img" aria-label="1D Tolerance Stack-Up Margin Chart">',
+        f'<rect x="0" y="0" width="960" height="{height}" fill="#fafafa" stroke="#d1d5db" stroke-width="1"/>',
+        '<rect x="0" y="0" width="960" height="26" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>',
+        '<text x="12" y="17" font-family="ui-monospace, Consolas, monospace" font-size="10.5" font-weight="700" fill="#1e293b">'
+        '1D TOLERANCE STACK-UP ENVELOPE (LIGHT = WORST-CASE · DARK = RSS 3-SIGMA · DOT = MEAN)</text>',
+        # Zero interference reference zone
+        f'<rect x="{left_w}" y="27" width="{max(0.0, x_zero - left_w):.1f}" height="{height - 27 - bot_pad}" fill="#fee2e2" fill-opacity="0.45"/>',
+        f'<line x1="{x_zero:.1f}" y1="27" x2="{x_zero:.1f}" y2="{height - bot_pad}" stroke="#b91c1c" stroke-width="1.4" stroke-dasharray="4,3"/>',
+        f'<text x="{x_zero:.1f}" y="{height - 10}" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" font-weight="700" fill="#b91c1c">0.0 mm CLASH</text>',
+        f'<text x="{left_w + 4}" y="{height - 10}" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#475569">{v_min:.2f} mm</text>',
+        f'<text x="{left_w + chart_w - 4}" y="{height - 10}" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#475569">{v_max:.2f} mm</text>',
+    ]
+
+    for idx, lp in enumerate(loops):
+        cy = top_pad + idx * row_h + row_h / 2.0
+        wc = lp.get("worst_case") or {}
+        rss = lp.get("rss") or {}
+        mean_v = float(lp.get("mean_gap_mm", 0.0))
+        passed = bool(lp.get("passed", True))
+        bar_col = "#0f4c81" if passed else "#b91c1c"
+        wc_col = "#bfdbfe" if passed else "#fecaca"
+
+        if idx % 2 == 1:
+            parts.append(
+                f'<rect x="1" y="{top_pad + idx * row_h}" width="958" height="{row_h}" fill="#f8fafc" fill-opacity="0.65"/>'
+            )
+
+        lid_txt = str(lp.get("loop_id", f"LOOP-{idx + 1}"))[:26]
+        parts.append(
+            f'<text x="12" y="{cy + 4:.1f}" font-family="ui-monospace, Consolas, monospace" font-size="10.5" '
+            f'font-weight="700" fill="#0f172a">{_esc(lid_txt)}</text>'
+        )
+
+        x_wc1, x_wc2 = _x(float(wc.get("min_mm", mean_v))), _x(float(wc.get("max_mm", mean_v)))
+        x_r1, x_r2 = _x(float(rss.get("min_mm", mean_v))), _x(float(rss.get("max_mm", mean_v)))
+        x_m = _x(mean_v)
+
+        parts.append(
+            f'<rect x="{min(x_wc1, x_wc2):.1f}" y="{cy - 8:.1f}" width="{max(abs(x_wc2 - x_wc1), 2.0):.1f}" '
+            f'height="16" fill="{wc_col}" stroke="{bar_col}" stroke-width="0.9"/>'
+        )
+        parts.append(
+            f'<rect x="{min(x_r1, x_r2):.1f}" y="{cy - 4.5:.1f}" width="{max(abs(x_r2 - x_r1), 2.0):.1f}" '
+            f'height="9" fill="{bar_col}"/>'
+        )
+        parts.append(f'<circle cx="{x_m:.1f}" cy="{cy:.1f}" r="3.2" fill="#ffffff" stroke="#0f172a" stroke-width="1.3"/>')
+
+        cap = lp.get("capability") or {}
+        cpk_val = cap.get("cpk")
+        cpk_txt = f"Cpk {cpk_val:.2f}" if isinstance(cpk_val, (int, float)) else "Cpk -"
+        status_txt = "PASS" if passed else "FAIL"
+        st_col = "#065f46" if passed else "#991b1b"
+        parts.append(
+            f'<text x="{left_w + chart_w + 10}" y="{cy + 4:.1f}" font-family="ui-monospace, Consolas, monospace" '
+            f'font-size="10" fill="{st_col}" font-weight="700">{status_txt} · {float(rss.get("min_mm", 0.0)):+.2f}..{float(wc.get("min_mm", 0.0)):+.2f} ({cpk_txt})</text>'
+        )
+
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
+def _render_assembly_flat_svg(assembly_result: dict[str, Any]) -> str:
+    """Render an inline 3-panel SVG of Base Flat Pattern, Lid Flat Pattern, and Matched 2-Part Z-Section."""
+    base_tray = assembly_result.get("base_tray") or {}
+    enc = base_tray.get("enclosure") or {}
+    lid = assembly_result.get("top_lid") or {}
+    board = assembly_result.get("board") or {}
+    fab = assembly_result.get("fabrication") or {}
+    base_flat = fab.get("base_flat_blank_mm") or {}
+    lid_flat = fab.get("lid_flat_blank_mm") or {}
+    cutouts = assembly_result.get("connector_cutouts") or []
+
+    bf_w = max(float(base_flat.get("flat_width_mm", enc.get("outer_length_mm", 120.0))), 10.0)
+    bf_h = max(float(base_flat.get("flat_height_mm", enc.get("outer_width_mm", 100.0))), 10.0)
+    lf_w = max(float(lid_flat.get("flat_width_mm", lid.get("outer_length_mm", 120.0))), 10.0)
+    lf_h = max(float(lid_flat.get("flat_height_mm", lid.get("outer_width_mm", 100.0))), 10.0)
+
+    parts: list[str] = [
+        '<svg viewBox="0 0 960 310" class="cad-svg" role="img" aria-label="2-Part Assembly Flat Patterns and Section">',
+        '<rect x="0" y="0" width="960" height="310" fill="#fafafa" stroke="#d1d5db" stroke-width="1"/>',
+    ]
+    panels = [
+        (16, 16, 298, 278, "BASE TRAY · UNFOLDED FLAT DXF"),
+        (331, 16, 298, 278, "TOP LID · UNFOLDED FLAT DXF"),
+        (646, 16, 298, 278, "MATCHED 2-PART Z-STACK SECTION"),
+    ]
+    for px, py, pw, ph, lbl in panels:
+        parts.append(f'<rect x="{px}" y="{py}" width="{pw}" height="{ph}" fill="#ffffff" stroke="#cbd5e1"/>')
+        parts.append(f'<rect x="{px}" y="{py}" width="{pw}" height="24" fill="#f1f5f9" stroke="#cbd5e1"/>')
+        parts.append(
+            f'<text x="{px + 10}" y="{py + 16}" font-family="ui-monospace, Consolas, monospace" '
+            f'font-size="10.2" font-weight="700" fill="#1e293b">{_esc(lbl)}</text>'
+        )
+
+    # Panel 1: Base Flat Pattern
+    cx1, cy1 = 165.0, 162.0
+    s1 = min(230.0 / bf_w, 195.0 / bf_h)
+    bx_line = float(base_flat.get("bend_line_x_mm", float(enc.get("outer_length_mm", 100.0)) / 2.0))
+    by_line = float(base_flat.get("bend_line_y_mm", float(enc.get("outer_width_mm", 80.0)) / 2.0))
+    # Horizontal & vertical cross arms
+    parts.append(
+        f'<rect x="{cx1 - bf_w * s1 / 2:.1f}" y="{cy1 - by_line * s1:.1f}" '
+        f'width="{bf_w * s1:.1f}" height="{2 * by_line * s1:.1f}" fill="#e8f0f8" stroke="#0f4c81" stroke-width="1.3"/>'
+    )
+    parts.append(
+        f'<rect x="{cx1 - bx_line * s1:.1f}" y="{cy1 - bf_h * s1 / 2:.1f}" '
+        f'width="{2 * bx_line * s1:.1f}" height="{bf_h * s1:.1f}" fill="#e8f0f8" stroke="#0f4c81" stroke-width="1.3"/>'
+    )
+    # Bend box
+    parts.append(
+        f'<rect x="{cx1 - bx_line * s1:.1f}" y="{cy1 - by_line * s1:.1f}" '
+        f'width="{2 * bx_line * s1:.1f}" height="{2 * by_line * s1:.1f}" '
+        f'fill="#f8fafc" stroke="#b45309" stroke-width="1.1" stroke-dasharray="4,3"/>'
+    )
+    for h in enc.get("holes", [])[:16]:
+        hx = cx1 + float(h.get("centered_x_mm", 0.0)) * s1
+        hy = cy1 - float(h.get("centered_y_mm", 0.0)) * s1
+        parts.append(f'<circle cx="{hx:.1f}" cy="{hy:.1f}" r="2.6" fill="#ffffff" stroke="#b91c1c" stroke-width="1.2"/>')
+    for c in cutouts[:12]:
+        fx1, fy1, fx2, fy2 = c.get("flat_rect_mm", [0, 0, 0, 0])
+        rx1 = cx1 + min(fx1, fx2) * s1
+        ry1 = cy1 - max(fy1, fy2) * s1
+        rw = max(abs(fx2 - fx1) * s1, 3.0)
+        rh = max(abs(fy2 - fy1) * s1, 3.0)
+        parts.append(f'<rect x="{rx1:.1f}" y="{ry1:.1f}" width="{rw:.1f}" height="{rh:.1f}" fill="#fef3c7" stroke="#b45309" stroke-width="1.1"/>')
+    parts.append(
+        f'<text x="{cx1:.1f}" y="282" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" '
+        f'font-size="9.8" fill="#334155">Blank {bf_w:.1f} × {bf_h:.1f} mm · {len(cutouts)} I/O Cutouts</text>'
+    )
+
+    # Panel 2: Lid Flat Pattern
+    cx2, cy2 = 480.0, 162.0
+    s2 = min(230.0 / lf_w, 195.0 / lf_h)
+    lx_line = float(lid_flat.get("bend_line_x_mm", float(lid.get("outer_length_mm", 104.0)) / 2.0))
+    ly_line = float(lid_flat.get("bend_line_y_mm", float(lid.get("outer_width_mm", 84.0)) / 2.0))
+    parts.append(
+        f'<rect x="{cx2 - lf_w * s2 / 2:.1f}" y="{cy2 - ly_line * s2:.1f}" '
+        f'width="{lf_w * s2:.1f}" height="{2 * ly_line * s2:.1f}" fill="#f1f5f9" stroke="#334155" stroke-width="1.3"/>'
+    )
+    parts.append(
+        f'<rect x="{cx2 - lx_line * s2:.1f}" y="{cy2 - lf_h * s2 / 2:.1f}" '
+        f'width="{2 * lx_line * s2:.1f}" height="{lf_h * s2:.1f}" fill="#f1f5f9" stroke="#334155" stroke-width="1.3"/>'
+    )
+    parts.append(
+        f'<rect x="{cx2 - lx_line * s2:.1f}" y="{cy2 - ly_line * s2:.1f}" '
+        f'width="{2 * lx_line * s2:.1f}" height="{2 * ly_line * s2:.1f}" '
+        f'fill="#ffffff" stroke="#0f4c81" stroke-width="1.1" stroke-dasharray="4,3"/>'
+    )
+    for h in lid.get("holes", [])[:16]:
+        hx = cx2 + float(h.get("x_mm", 0.0)) * s2
+        hy = cy2 - float(h.get("y_mm", 0.0)) * s2
+        parts.append(f'<circle cx="{hx:.1f}" cy="{hy:.1f}" r="2.8" fill="#ffffff" stroke="#065f46" stroke-width="1.3"/>')
+    parts.append(
+        f'<text x="{cx2:.1f}" y="282" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" '
+        f'font-size="9.8" fill="#334155">Blank {lf_w:.1f} × {lf_h:.1f} mm · Skirt {float(lid.get("skirt_height_mm", 0.0)):.1f} mm</text>'
+    )
+
+    # Panel 3: Matched 2-Part Z Cross-Section
+    cx3, y_base = 795.0, 245.0
+    ol = max(float(enc.get("outer_length_mm", 100.0)), 10.0)
+    bh = max(float(enc.get("total_tray_height_mm", 25.0)), 8.0)
+    lid_t = float(lid.get("thickness_mm", 1.5))
+    lid_sk = float(lid.get("skirt_height_mm", 10.0))
+    lid_ol = max(float(lid.get("outer_length_mm", ol + 4.0)), ol)
+    total_z = bh + lid_t
+    s3 = min(220.0 / lid_ol, 150.0 / max(total_z, 10.0))
+    bw3 = ol * s3
+    bh3 = bh * s3
+    bt3 = max(float(enc.get("base_thickness_mm", 1.5)) * s3, 3.5)
+    wt3 = max(float(enc.get("wall_thickness_mm", 1.5)) * s3, 3.5)
+    # Base tray U-section
+    parts.append(
+        f'<rect x="{cx3 - bw3 / 2:.1f}" y="{y_base - bh3:.1f}" width="{bw3:.1f}" height="{bh3:.1f}" '
+        f'fill="#dbeafe" stroke="#0f4c81" stroke-width="1.5"/>'
+    )
+    parts.append(
+        f'<rect x="{cx3 - bw3 / 2 + wt3:.1f}" y="{y_base - bh3:.1f}" '
+        f'width="{max(bw3 - 2 * wt3, 6.0):.1f}" height="{max(bh3 - bt3, 4.0):.1f}" fill="#ffffff" stroke="#64748b" stroke-width="0.9"/>'
+    )
+    # Top lid inverted U-cap
+    lw3 = lid_ol * s3
+    lt3 = max(lid_t * s3, 3.5)
+    lsk3 = max(lid_sk * s3, 8.0)
+    y_lid_top = y_base - bh3 - lt3
+    parts.append(
+        f'<rect x="{cx3 - lw3 / 2:.1f}" y="{y_lid_top:.1f}" width="{lw3:.1f}" height="{lt3:.1f}" '
+        f'fill="#94a3b8" stroke="#0f172a" stroke-width="1.3"/>'
+    )
+    parts.append(
+        f'<rect x="{cx3 - lw3 / 2:.1f}" y="{y_lid_top + lt3:.1f}" width="{wt3:.1f}" height="{lsk3:.1f}" '
+        f'fill="#94a3b8" stroke="#0f172a" stroke-width="1.1"/>'
+    )
+    parts.append(
+        f'<rect x="{cx3 + lw3 / 2 - wt3:.1f}" y="{y_lid_top + lt3:.1f}" width="{wt3:.1f}" height="{lsk3:.1f}" '
+        f'fill="#94a3b8" stroke="#0f172a" stroke-width="1.1"/>'
+    )
+    # Standoffs + PCB + Top Component
+    pcb_w3 = float(board.get("width_mm", ol * 0.85)) * s3
+    pcb_t3 = max(float(board.get("pcb_thickness_mm", 1.6)) * s3, 3.0)
+    st_h3 = float(enc.get("standoff_height_mm", 5.0)) * s3
+    y_pcb_bot = y_base - bt3 - st_h3
+    parts.append(f'<rect x="{cx3 - pcb_w3 * 0.42:.1f}" y="{y_pcb_bot:.1f}" width="6" height="{st_h3:.1f}" fill="#cbd5e1" stroke="#334155"/>')
+    parts.append(f'<rect x="{cx3 + pcb_w3 * 0.42 - 6:.1f}" y="{y_pcb_bot:.1f}" width="6" height="{st_h3:.1f}" fill="#cbd5e1" stroke="#334155"/>')
+    parts.append(
+        f'<rect x="{cx3 - pcb_w3 / 2:.1f}" y="{y_pcb_bot - pcb_t3:.1f}" width="{pcb_w3:.1f}" height="{pcb_t3:.1f}" '
+        f'fill="#16a34a" stroke="#14532d" stroke-width="1"/>'
+    )
+    top_h = float(board.get("max_top_height_mm", 0.0))
+    if top_h > 0:
+        ch3 = min(top_h * s3, max(y_pcb_bot - pcb_t3 - (y_lid_top + lt3) - 2.0, 4.0))
+        parts.append(
+            f'<rect x="{cx3 - pcb_w3 * 0.22:.1f}" y="{y_pcb_bot - pcb_t3 - ch3:.1f}" width="{pcb_w3 * 0.44:.1f}" '
+            f'height="{ch3:.1f}" fill="#fef3c7" stroke="#b45309" stroke-width="1.1"/>'
+        )
+    parts.append(
+        f'<text x="{cx3:.1f}" y="282" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" '
+        f'font-size="9.8" fill="#334155">Total Z = {total_z:.1f} mm · Fit Gap {float(lid.get("fit_clearance_mm", 0.35)):.2f} mm</text>'
+    )
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
 def generate_mechanical_showcase(
     *,
     title: str = "Mechanical Engineering Verification Report",
@@ -452,29 +705,45 @@ def generate_mechanical_showcase(
     clearance_audit: dict[str, Any] | None = None,
     bom_rows: Sequence[dict[str, Any]] | None = None,
     bom_audit: dict[str, Any] | None = None,
+    tolerance_stack: dict[str, Any] | None = None,
+    assembly_result: dict[str, Any] | None = None,
     report_data: dict[str, Any] | None = None,
     out_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Generate a zero-CDN self-contained single-file HTML+SVG Swiss-engineering report."""
     bundle = report_data if isinstance(report_data, dict) else {}
 
+    eff_assy = assembly_result or (
+        bundle if ("base_tray" in bundle and "top_lid" in bundle and "tolerance_stack" in bundle) else bundle.get("assembly_result")
+    )
+    eff_tol = tolerance_stack or bundle.get("tolerance_stack") or (eff_assy or {}).get("tolerance_stack")
     eff_eda = eda_result or bundle.get("eda_result")
+    if eff_eda is None and eff_assy is not None:
+        eff_eda = {
+            "board": eff_assy.get("board"),
+            "enclosure": (eff_assy.get("base_tray") or {}).get("enclosure"),
+            "clearance_audit": eff_assy.get("clearance_audit"),
+        }
     if eff_eda is None and "clearance_audit" in bundle and "enclosure" in bundle:
         eff_eda = bundle
     eff_snap = _normalize_snapshot(
         snapshot
         if snapshot is not None
-        else (bundle.get("snapshot") or (eff_eda or {}).get("snapshot"))
+        else (
+            bundle.get("snapshot")
+            or ((eff_assy or {}).get("base_tray") or {}).get("snapshot")
+            or (eff_eda or {}).get("snapshot")
+        )
     )
-    eff_dfm = dfm_report or bundle.get("dfm_report") or (eff_eda or {}).get("dfm_report")
-    eff_sm = sheet_metal_report or bundle.get("sheet_metal_report")
-    eff_laser = laser_quote or bundle.get("laser_quote")
-    eff_mate = mate_audit or bundle.get("mate_audit")
+    eff_dfm = dfm_report or bundle.get("dfm_report") or (eff_assy or {}).get("dfm_report") or (eff_eda or {}).get("dfm_report")
+    eff_sm = sheet_metal_report or bundle.get("sheet_metal_report") or ((eff_assy or {}).get("fabrication") or {}).get("base_bend_x")
+    eff_laser = laser_quote or bundle.get("laser_quote") or ((eff_assy or {}).get("fabrication") or {}).get("combined_laser_quote")
+    eff_mate = mate_audit or bundle.get("mate_audit") or (eff_assy or {}).get("mate_audit")
     eff_clr = clearance_audit or (
         bundle.get("clearance_audit") if "pair_count" in (bundle.get("clearance_audit") or {}) else None
     )
 
-    raw_bom_rows = bom_rows if bom_rows is not None else bundle.get("bom_rows")
+    raw_bom_rows = bom_rows if bom_rows is not None else (bundle.get("bom_rows") or (eff_assy or {}).get("bom_rows"))
     eff_bom_rows: list[dict[str, Any]] = list(raw_bom_rows) if raw_bom_rows is not None else []
     if not eff_bom_rows and eff_snap is not None:
         cp = eff_snap.get("custom_properties") or {}
@@ -518,6 +787,10 @@ def generate_mechanical_showcase(
         gates.append(bool(eff_clr.get("passed", True)))
     if eff_bom_audit is not None:
         gates.append(bool(eff_bom_audit.get("passed", True)))
+    if eff_tol is not None:
+        gates.append(bool(eff_tol.get("passed", True)))
+    if eff_assy is not None:
+        gates.append(bool(eff_assy.get("overall_passed", True)))
     overall_passed = all(gates) if gates else True
 
     ctx = _extract_geometry_context(eff_snap, eff_eda, eff_laser)
@@ -683,6 +956,86 @@ def generate_mechanical_showcase(
         parts_m.append("</section>")
         mate_html = "\n".join(parts_m)
 
+    # Build 2-Part Assembly Flat-Pattern & Gate Summary section (when supplied)
+    assy_html = ""
+    if eff_assy:
+        assy_gates = eff_assy.get("gates") or {}
+        gate_badges = " ".join(
+            _status_badge(
+                f"{k.upper()}: {'PASS' if ok else 'FAIL'}",
+                "pass" if ok else "fail",
+            )
+            for k, ok in assy_gates.items()
+        )
+        assy_svg = _render_assembly_flat_svg(eff_assy)
+        assy_html = (
+            '<section class="panel"><div class="sec-head">'
+            '<h2>2-Part Matched Enclosure Assembly &amp; Flat Patterns</h2>'
+            f'{_status_badge("ALL 6 GATES PASS" if eff_assy.get("overall_passed") else "GATE FAILURE", "pass" if eff_assy.get("overall_passed") else "fail")}'
+            '</div>'
+            f'<p class="kpi-line">{gate_badges}</p>'
+            f'<div class="svg-stage">{assy_svg}</div>'
+            '</section>'
+        )
+
+    # Build 1D Tolerance Stack-Up section (when supplied)
+    tol_html = ""
+    if eff_tol:
+        tol_passed = bool(eff_tol.get("passed", True))
+        tol_badge = _status_badge(
+            f"TOLERANCE PASS ({eff_tol.get('pass_criterion', 'wc').upper()})"
+            if tol_passed
+            else f"TOLERANCE OVERFLOW ({int(eff_tol.get('failed_count', 0))} FAIL)",
+            "pass" if tol_passed else "fail",
+        )
+        tol_svg = _render_tolerance_svg(eff_tol)
+        tol_rows = []
+        for lp in eff_tol.get("loops") or []:
+            wc = lp.get("worst_case") or {}
+            rss = lp.get("rss") or {}
+            mrss = lp.get("modified_rss") or {}
+            cap = lp.get("capability") or {}
+            drv = lp.get("top_driver") or {}
+            drv_txt = (
+                f"{drv.get('name', '-')} ({_fmt_num(drv.get('rss_variance_share_pct'), 1, '%')})"
+                if drv
+                else "-"
+            )
+            tol_rows.append(
+                f"<tr><td><code>{_esc(lp.get('loop_id', ''))}</code><br><span class=\"muted-note\">{_esc(lp.get('title', ''))}</span></td>"
+                f"<td class=\"num\">{_fmt_num(lp.get('nominal_gap_mm'), 3)}</td>"
+                f"<td class=\"num\">{_fmt_num(wc.get('min_mm'), 3)} .. {_fmt_num(wc.get('max_mm'), 3)}</td>"
+                f"<td class=\"num\">{_fmt_num(rss.get('min_mm'), 3)} .. {_fmt_num(rss.get('max_mm'), 3)}</td>"
+                f"<td class=\"num\">{_fmt_num(mrss.get('min_mm'), 3)} .. {_fmt_num(mrss.get('max_mm'), 3)}</td>"
+                f"<td class=\"num\">{_fmt_num(cap.get('cpk'), 2)} / {_fmt_num(cap.get('defect_ppm'), 0)} ppm</td>"
+                f"<td>{_esc(drv_txt)}</td>"
+                f"<td>{_status_badge('PASS' if lp.get('passed') else 'FAIL', 'pass' if lp.get('passed') else 'fail')}</td></tr>"
+            )
+        recs = eff_tol.get("recommendations") or []
+        rec_html = (
+            "<ul class=\"muted-note\">"
+            + "".join(f"<li>{_esc(r)}</li>" for r in recs)
+            + "</ul>"
+            if recs
+            else '<p class="muted-note">All tolerance loops clear Worst-Case, RSS 3σ, and Modified-RSS targets.</p>'
+        )
+        tol_html = (
+            '<section class="panel"><div class="sec-head">'
+            '<h2>1D Worst-Case &amp; RSS Tolerance Stack-Up Audit</h2>'
+            f'{tol_badge}</div>'
+            f'<p class="kpi-line">Loops: <strong>{int(eff_tol.get("loop_count", 0))}</strong> · '
+            f'Criterion: <code>{_esc(eff_tol.get("pass_criterion", "worst_case"))}</code> · '
+            f'Worst Margin: <strong>{_fmt_num(eff_tol.get("worst_margin_mm"), 3, " mm")}</strong> · '
+            f'Min Cpk: <strong>{_fmt_num(eff_tol.get("min_cpk"), 2)}</strong> · '
+            f'Max Defect Rate: <strong>{_fmt_num(eff_tol.get("max_defect_ppm"), 1, " ppm")}</strong></p>'
+            f'<div class="svg-stage" style="margin-bottom:12px;">{tol_svg}</div>'
+            '<table><thead><tr><th>Loop</th><th class="num">Nom (mm)</th><th class="num">Worst-Case</th>'
+            '<th class="num">RSS (±3σ)</th><th class="num">Mod-RSS</th><th class="num">Cpk / PPM</th>'
+            '<th>Top Variance Driver</th><th>Gate</th></tr></thead>'
+            f'<tbody>{"".join(tol_rows)}</tbody></table>'
+            f'{rec_html}</section>'
+        )
+
     # Build BOM table
     bom_badge = (
         _status_badge(
@@ -718,6 +1071,10 @@ def generate_mechanical_showcase(
     ]
     if mate_html:
         sections.append("mate_assembly_audit")
+    if assy_html:
+        sections.append("enclosure_assembly_flat_patterns")
+    if tol_html:
+        sections.append("tolerance_stackup")
 
     html_doc = f"""<!DOCTYPE html>
 <html lang="en">
@@ -961,9 +1318,13 @@ def generate_mechanical_showcase(
     </div>
   </section>
 
+  {assy_html}
+
   <section class="panel">
     {eda_html}
   </section>
+
+  {tol_html}
 
   <section class="panel">
     {sm_html}
@@ -980,7 +1341,7 @@ def generate_mechanical_showcase(
   </section>
 
   <footer>
-    <span>agent-solidworks-flow v0.3.0 · Offline Self-Contained HTML+SVG</span>
+    <span>agent-solidworks-flow v{_esc(__version__)} · Offline Self-Contained HTML+SVG</span>
     <span>Zero-CDN · Zero External Assets</span>
   </footer>
 </div>

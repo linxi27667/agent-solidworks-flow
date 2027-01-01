@@ -162,7 +162,7 @@ EOF
 
 
 def test_aruco_board_svg_homography_and_dxf_roundtrip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert __version__ == "0.4.0"
+    assert __version__ == "0.5.0"
 
     # Authentic DICT_4X4_50 grids have 1-cell black border around 4x4 interior
     for mid in (0, 1, 2, 3):
@@ -896,7 +896,7 @@ def test_v04_cli_subcommands_mcp_36_tools_and_pages_showcase(
     list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, rt)
     assert list_resp is not None
     tools = list_resp["result"]["tools"]
-    assert len(tools) == len(TOOLS) == 36
+    assert len(tools) == len(TOOLS) == 38
     names = {t["name"] for t in tools}
     assert {
         "sw_aruco_to_dxf",
@@ -932,4 +932,4 @@ def test_v04_cli_subcommands_mcp_36_tools_and_pages_showcase(
     assert "cdn." not in lowered and "googleapis" not in lowered and "unpkg" not in lowered
     assert "<link" not in lowered
     assert "purple" not in lowered and "7c3aed" not in lowered and "8b5cf6" not in lowered
-    assert "<svg" in html_txt and "v0.4.0" in html_txt and "36" in html_txt
+    assert "<svg" in html_txt and "v0.5.0" in html_txt and "38" in html_txt

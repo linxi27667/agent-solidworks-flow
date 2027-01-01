@@ -1,4 +1,4 @@
-"""Zero-dependency JSON-RPC 2.0 stdio MCP Server for `agent-solidworks-flow` (36 tools).
+"""Zero-dependency JSON-RPC 2.0 stdio MCP Server for `agent-solidworks-flow` (38 tools).
 
 Supports Claude Desktop, Claude Code, Cursor, Codex, and Antigravity without external MCP SDK deps.
 """
@@ -16,6 +16,7 @@ from .assembly_audit import audit_mate_alignment
 from .blocks import instantiate_block, list_blocks
 from .dfm_audit import VALID_DFM_PROCESSES, audit_model_dfm
 from .drawing_verify import check_delivery_freshness, verify_drawing_pdf
+from .eda_assembly import VALID_ENCLOSURE_STYLES, compile_eda_assembly
 from .eda_bridge import compile_eda_enclosure
 from .env_detect import detect_host_env
 from .intent_compiler import compile_cad_from_prompt
@@ -42,6 +43,7 @@ from .survey import (
     summarize_step_solids,
 )
 from .sw_backend import SolidWorksBackend, create_backend
+from .tolerance_stack import VALID_PASS_CRITERIA, analyze_tolerance_stack
 from .upstream_tracker import check_upstream_watchlist
 from .verifier import NoFakeSuccessVerifier
 
@@ -436,6 +438,8 @@ TOOLS: list[dict[str, Any]] = [
                 "clearance_audit": {"type": "object"},
                 "bom_rows": {"type": "array", "items": {"type": "object"}},
                 "bom_audit": {"type": "object"},
+                "tolerance_stack": {"type": "object"},
+                "assembly_result": {"type": "object"},
             },
         },
     },
@@ -550,6 +554,68 @@ TOOLS: list[dict[str, Any]] = [
                 "repo_root": {"type": "string"},
                 "offline": {"type": "boolean", "default": True},
             },
+        },
+    },
+    {
+        "name": "sw_tolerance_stack",
+        "description": (
+            "Run 1D Worst-Case, RSS (3-sigma), and Modified-RSS (Bender) mechanical tolerance stack-up analysis "
+            "with asymmetric mean shift, ISO 2768-1 / shop-floor presets, Cpk/PPM yield estimation, "
+            "variance Pareto contributor ranking, and optional zero-CDN HTML+SVG report."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "spec": {"type": ["object", "array"], "description": "Inline tolerance stack spec object or list of loops"},
+                "spec_path": {"type": "string", "description": "Path to tolerance stack JSON file"},
+                "pass_criterion": {
+                    "type": "string",
+                    "enum": list(VALID_PASS_CRITERIA),
+                    "default": "worst_case",
+                },
+                "sigma_level": {"type": "number", "default": 3.0},
+                "bender_factor": {"type": "number", "default": 1.5},
+                "out_html": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "sw_compile_eda_assembly",
+        "description": (
+            "End-to-end EDA-to-2-part-enclosure assembly compiler: generates matched Base Tray + Top Lid, "
+            "true unfolded Base & Lid flat-pattern DXFs, CadQuery assembly script, SolidWorks VBA, hardware BOM, "
+            "6-gate closed-loop verification (clearances, dual mates, DFM, sheet-metal/laser quote, 1D WC/RSS "
+            "tolerance stack-up, BOM), and zero-CDN HTML+SVG engineering signoff dossier."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "eda_spec": {"type": "object", "description": "PCB board geometry JSON"},
+                "assembly_name": {"type": "string", "default": "pcb_enclosure_assy_v1"},
+                "enclosure_style": {
+                    "type": "string",
+                    "enum": list(VALID_ENCLOSURE_STYLES),
+                    "default": "sheet_metal_2pc",
+                },
+                "material": {"type": "string"},
+                "sheet_thickness_mm": {"type": "number"},
+                "enclosure_params": {"type": "object"},
+                "lid_params": {"type": "object"},
+                "tolerance_preset": {"type": "string"},
+                "tolerance_overrides": {"type": "object"},
+                "tolerance_criterion": {
+                    "type": "string",
+                    "enum": list(VALID_PASS_CRITERIA),
+                    "default": "rss",
+                },
+                "mate_tolerance_mm": {"type": "number", "default": 0.15},
+                "rate_sheet": {"type": ["object", "string"]},
+                "quantity": {"type": "integer", "default": 1},
+                "currency": {"type": "string", "default": "CNY"},
+                "out_dir": {"type": "string"},
+                "strict": {"type": "boolean", "default": False},
+            },
+            "required": ["eda_spec"],
         },
     },
 ]
@@ -735,6 +801,8 @@ class SolidWorksMcpRuntime:
                 clearance_audit=args.get("clearance_audit"),
                 bom_rows=args.get("bom_rows"),
                 bom_audit=args.get("bom_audit"),
+                tolerance_stack=args.get("tolerance_stack"),
+                assembly_result=args.get("assembly_result"),
                 out_path=out_path,
             )
             if out_path:
@@ -824,6 +892,47 @@ class SolidWorksMcpRuntime:
                 args.get("watchlist_path"),
                 repo_root=args.get("repo_root"),
                 offline=bool(args.get("offline", True)),
+            )
+        if tool_name == "sw_tolerance_stack":
+            target_spec = args.get("spec") if args.get("spec") is not None else str(args["spec_path"])
+            res_tol = analyze_tolerance_stack(
+                target_spec,
+                default_pass_criterion=str(args.get("pass_criterion", "worst_case")),
+                default_sigma_level=float(args.get("sigma_level", 3.0)),
+                default_bender_factor=float(args.get("bender_factor", 1.5)),
+            )
+            out_html = args.get("out_html")
+            if out_html:
+                self._check_policy(tool_name, ActionClass.EXPORT, target_path=str(out_html))
+                dossier = generate_mechanical_showcase(
+                    title=f"1D Tolerance Stack-Up Report — {res_tol['assembly_name']}",
+                    part_name=res_tol["assembly_name"],
+                    tolerance_stack=res_tol,
+                    out_path=str(out_html),
+                )
+                res_tol["out_html"] = dossier["out_path"]
+            return res_tol
+        if tool_name == "sw_compile_eda_assembly":
+            out_dir = args.get("out_dir")
+            if out_dir:
+                self._check_policy(tool_name, ActionClass.EXPORT, target_path=str(out_dir))
+            return compile_eda_assembly(
+                args["eda_spec"],
+                assembly_name=str(args.get("assembly_name", "pcb_enclosure_assy_v1")),
+                enclosure_style=str(args.get("enclosure_style", "sheet_metal_2pc")),
+                material=args.get("material"),
+                sheet_thickness_mm=args.get("sheet_thickness_mm"),
+                enclosure_params=args.get("enclosure_params"),
+                lid_params=args.get("lid_params"),
+                tolerance_preset=args.get("tolerance_preset"),
+                tolerance_overrides=args.get("tolerance_overrides"),
+                tolerance_criterion=str(args.get("tolerance_criterion", "rss")),
+                mate_tolerance_mm=float(args.get("mate_tolerance_mm", 0.15)),
+                rate_sheet=args.get("rate_sheet"),
+                quantity=int(args.get("quantity", 1)),
+                currency=str(args.get("currency", "CNY")),
+                out_dir=out_dir,
+                strict=bool(args.get("strict", False)),
             )
         if tool_name == "sw_batch":
             return run_batch_steps(

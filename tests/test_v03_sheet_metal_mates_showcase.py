@@ -415,7 +415,7 @@ def test_v03_cli_commands_and_30_mcp_tools(tmp_path: Path, capsys: pytest.Captur
     list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 100, "method": "tools/list"}, rt)
     assert list_resp is not None
     tools = list_resp["result"]["tools"]
-    assert len(tools) == len(TOOLS) == 36
+    assert len(tools) == len(TOOLS) == 38
     names = {t["name"] for t in tools}
     assert {"sw_sheet_metal_calc", "sw_audit_mate_alignment", "sw_generate_showcase"}.issubset(names)
 

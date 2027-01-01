@@ -375,7 +375,7 @@ def test_new_cli_commands_and_mcp_tools(tmp_path: Path, capsys: pytest.CaptureFi
     rt = SolidWorksMcpRuntime(mode="mock")
     list_resp = handle_jsonrpc_message({"jsonrpc": "2.0", "id": 10, "method": "tools/list"}, rt)
     assert list_resp is not None
-    assert len(list_resp["result"]["tools"]) == len(TOOLS) == 36
+    assert len(list_resp["result"]["tools"]) == len(TOOLS) == 38
 
     r_eda = handle_jsonrpc_message(
         {

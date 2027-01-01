@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>agent-solidworks-flow v0.4.0 — Dual-Track SolidWorks AI Agent CLI &amp; 36-Tool MCP</title>
+<title>agent-solidworks-flow v0.5.0 — Dual-Track SolidWorks AI Agent CLI &amp; 38-Tool MCP</title>
 <style>
   :root {
     --bg: #f6f7f9;
@@ -487,14 +487,15 @@
     <div class="brand">
       <span class="brand-mark">SW</span>
       <span>agent-solidworks-flow</span>
-      <span class="ver-pill">v0.4.0</span>
+      <span class="ver-pill">v0.5.0</span>
     </div>
     <nav class="nav">
       <a href="#architecture">Dual-Track</a>
-      <a href="#upgrades">v0.4.0 Upgrades</a>
+      <a href="#upgrades">v0.5.0 Upgrades</a>
       <a href="#previews">SVG Previews</a>
-      <a href="#sandbox">Quote &amp; Bend Sandbox</a>
-      <a href="#mcp-tools">36 MCP Tools</a>
+      <a href="#tol-sandbox">Tolerance Stack</a>
+      <a href="#sandbox">Bend &amp; Quote</a>
+      <a href="#mcp-tools">38 MCP Tools</a>
       <a href="#quickstart">Quickstart</a>
     </nav>
   </div>
@@ -510,20 +511,22 @@
     </div>
     <h1>Dual-Track SolidWorks &amp; Neutral CAD AI Agent Platform</h1>
     <p class="lead">
-      Production-hardened CLI and 36-tool zero-dependency MCP server combining headless zero-license CAD
-      auditors (OLE2, STEP, DXF, ArUco photo-to-DXF, survey modeling, kinematic preflight, drawing PDF verification,
-      hardened laser quoting, EDA enclosure bridge) with an AddToDB-guarded, No-Fake-Success STA COM engine.
+      Production-hardened CLI and 38-tool zero-dependency MCP server turning isolated CAD checks into a closed-loop
+      mechanical engineering compiler: end-to-end EDA-to-2-part-enclosure assembly synthesis (Base Tray + Top Lid +
+      unfolded flat DXFs + BOM + 6-gate signoff dossier), 1D Worst-Case/RSS/Modified-RSS tolerance stack-up with Cpk
+      &amp; PPM, ArUco photo-to-DXF, survey modeling, kinematic preflight, hardened laser quoting, and AddToDB-guarded STA COM.
     </p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="#quickstart">CLI &amp; MCP Quickstart</a>
-      <a class="btn" href="#mcp-tools">Browse 36 MCP Tools</a>
+      <a class="btn" href="#tol-sandbox">Try Tolerance Stack-Up</a>
+      <a class="btn" href="#mcp-tools">Browse 38 MCP Tools</a>
       <a class="btn" href="https://github.com/linxi27667/agent-solidworks-flow" rel="noopener">GitHub Repository</a>
-      <a class="btn" href="https://github.com/linxi27667/agent-solidworks-flow/releases/tag/v0.4.0" rel="noopener">v0.4.0 Release Notes</a>
+      <a class="btn" href="https://github.com/linxi27667/agent-solidworks-flow/releases/tag/v0.5.0" rel="noopener">v0.5.0 Release Notes</a>
     </div>
     <div class="kpi-grid">
       <div class="kpi">
         <div class="kpi-label">MCP Tools</div>
-        <div class="kpi-val">36</div>
+        <div class="kpi-val">38</div>
         <div class="kpi-sub">JSON-RPC 2.0 stdio, UTF-8 locked</div>
       </div>
       <div class="kpi">
@@ -532,14 +535,14 @@
         <div class="kpi-sub">Optional pywin32 / cv2 / pymupdf / OCP</div>
       </div>
       <div class="kpi">
-        <div class="kpi-label">Parametric Blocks</div>
-        <div class="kpi-val">10</div>
-        <div class="kpi-sub">VBA + CadQuery + STEP/DXF + DFM</div>
+        <div class="kpi-label">Closed-Loop Gates</div>
+        <div class="kpi-val">6</div>
+        <div class="kpi-sub">Clearance · Mates · DFM · Bend · Tol · BOM</div>
       </div>
       <div class="kpi">
-        <div class="kpi-label">Fastener Table</div>
-        <div class="kpi-val">M2-M30</div>
-        <div class="kpi-sub">ISO 273 / 261 tap &amp; clearance</div>
+        <div class="kpi-label">Tolerance Engine</div>
+        <div class="kpi-val">WC / RSS</div>
+        <div class="kpi-sub">Asymmetric · Bender · Cpk · PPM</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">COM Guard</div>
@@ -572,7 +575,7 @@
           <text x="106" y="119" text-anchor="middle" fill="#ffffff" font-family="monospace" font-size="11" font-weight="700">AI AGENT / CLI</text>
           <text x="28" y="150" fill="#0f172a" font-family="monospace" font-size="11">agent-sw &lt;cmd&gt;</text>
           <text x="28" y="170" fill="#334155" font-family="sans-serif" font-size="11.5">Claude / Cursor / Codex</text>
-          <text x="28" y="190" fill="#334155" font-family="sans-serif" font-size="11.5">36-Tool Stdio MCP</text>
+          <text x="28" y="190" fill="#334155" font-family="sans-serif" font-size="11.5">38-Tool Stdio MCP</text>
           <text x="28" y="210" fill="#1d4ed8" font-family="monospace" font-size="10.5">JSON Envelope + Policy</text>
           <text x="28" y="232" fill="#15803d" font-family="monospace" font-size="10.5">Zero External SDKs</text>
 
@@ -610,9 +613,9 @@
             <text x="336" y="128" fill="#0f172a" font-weight="700">sheet_metal + quote_basis</text>
             <text x="336" y="146" fill="#475569">BA/BD + Placeholder Guard</text>
 
-            <rect x="518" y="110" width="180" height="48" fill="#ffffff" stroke="#93c5fd"/>
-            <text x="526" y="128" fill="#0f172a" font-weight="700">eda_bridge + assembly</text>
-            <text x="526" y="146" fill="#475569">PCB Box + M2-M30 Mates</text>
+            <rect x="518" y="110" width="180" height="48" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.3"/>
+            <text x="526" y="128" fill="#1d4ed8" font-weight="700">eda_assembly + tol_stack</text>
+            <text x="526" y="146" fill="#475569">2-Part Box + WC/RSS Cpk</text>
 
             <rect x="710" y="110" width="180" height="48" fill="#ffffff" stroke="#93c5fd"/>
             <text x="718" y="128" fill="#0f172a" font-weight="700">dfm_audit + showcase</text>
@@ -664,37 +667,37 @@
     </div>
   </section>
 
-  <!-- 02 What's New in v0.4.0 -->
+  <!-- 02 What's New in v0.5.0 -->
   <section class="section" id="upgrades">
     <div class="section-head">
-      <h2 class="section-title"><span class="sec-no">02</span> Key Engineering Upgrades in v0.4.0</h2>
-      <span class="chip chip-pass">ALL PURE-STDLIB TESTED IN CI</span>
+      <h2 class="section-title"><span class="sec-no">02</span> Flagship Upgrades in v0.5.0 (Closed-Loop Assembly &amp; Tolerance Engineering)</h2>
+      <span class="chip chip-pass">6-GATE CLOSED-LOOP SIGNOFF · PURE STDLIB</span>
     </div>
     <div class="section-body">
       <div class="cards-3">
-        <div class="card">
-          <h3>ArUco Photo-to-DXF <span class="mod-tag">aruco_to_dxf.py</span></h3>
-          <p>Pure-stdlib authentic OpenCV <code>DICT_4X4_50</code> A4/A3 SVG calibration boards, 8x8 DLT homography rectification, RDP simplification, Kasa circle fitting, and 1:1 mm DXF output with graceful optional OpenCV/PIL support.</p>
+        <div class="card" style="border-top: 3px solid var(--cobalt);">
+          <h3>EDA 2-Part Enclosure Compiler <span class="mod-tag">eda_assembly.py</span></h3>
+          <p>Compiles PCB JSON into matched <strong>Base Tray + Top Lid + Standoffs + Sidewall I/O Cutouts + Fastener BOM</strong> with true cruciform unfolded flat-pattern DXFs, CadQuery assembly, SolidWorks VBA, and 6-gate closed-loop verification.</p>
+        </div>
+        <div class="card" style="border-top: 3px solid var(--cobalt);">
+          <h3>1D WC / RSS Tolerance Stack-Up <span class="mod-tag">tolerance_stack.py</span></h3>
+          <p>Exact asymmetric mean-shift handling, ISO 2768-1 (<code>f/m/c/v</code>) &amp; process presets, Worst-Case / RSS 3&sigma; / Bender Modified-RSS, exact <code>math.erf</code> Cpk &amp; defect PPM, variance Pareto drivers, and remediation hints.</p>
+        </div>
+        <div class="card" style="border-top: 3px solid var(--steel);">
+          <h3>Unified HTML+SVG Signoff Dossier <span class="mod-tag">showcase.py</span></h3>
+          <p>Fuses Base &amp; Lid flat-pattern previews, 2-part Z-stack cross-section, inline SVG tolerance envelope bars, dual mate concentricity, DFM, bend/laser quote, and BOM into one zero-CDN offline signoff artifact.</p>
         </div>
         <div class="card">
-          <h3>Reverse-Engineering Survey <span class="mod-tag">survey.py</span></h3>
-          <p>Workspace scaffolding, declarative <code>dimensions.csv</code> validator, obsolete/pending dimension lockout, 3-pass field measurement averaging with repeatability spread alerts, dual-OCR CSV diff, and independent STEP verification.</p>
+          <h3>ArUco Photo-to-DXF &amp; Survey <span class="mod-tag">aruco_to_dxf.py</span></h3>
+          <p>Pure-stdlib authentic OpenCV <code>DICT_4X4_50</code> A4/A3 SVG boards, 8x8 DLT homography, Kasa circle fit, 1:1 mm DXF, plus structured <code>dimensions.csv</code> &amp; independent STEP solid validation.</p>
         </div>
         <div class="card">
-          <h3>COM Modeling Hardening <span class="mod-tag">sw_backend.py</span></h3>
-          <p><code>AddToDB=True</code> / <code>DisplayWhenAdded=False</code> snap-prevention context manager, post-build box dimension &amp; volume verification, linear-dimension type guards, inertia diffing, and verified undo rollback.</p>
+          <h3>COM Hardening &amp; Preflight <span class="mod-tag">sw_backend.py</span></h3>
+          <p><code>AddToDB=True</code> snap-guard, post-build bbox/volume verification, confirmed undo rollback, 2D scissor kinematics preflight, SHA-256 freshness gates, and drawing PDF evidence readback.</p>
         </div>
         <div class="card">
-          <h3>Preflight &amp; Drawing Verify <span class="mod-tag">preflight.py</span></h3>
-          <p>Millisecond pre-CAD checks for slot clearances, fillet/shell/hole/M2-M30 fastener limits, and 2D scissor kinematics—paired with SHA-256 delivery freshness gates and drawing PDF evidence readback.</p>
-        </div>
-        <div class="card">
-          <h3>Hardened Laser Quote Rules <span class="mod-tag">quote_basis.py</span></h3>
-          <p>Explicit rate provenance plus strict fallback downgrades: missing outer bbox, abnormal drawing-to-model mass ratio (2.5x multi-part warning / 5x nested-sheet rejection), or failed part reads downgrade to unconfirmed <code>placeholder</code>.</p>
-        </div>
-        <div class="card">
-          <h3>STEP Hole Signature &amp; Tracker <span class="mod-tag">upstream_tracker.py</span></h3>
-          <p>Rotation/translation-invariant STEP hole-pattern fingerprinting prevents false deduplication of plates with shifted holes, alongside a generic permissive-license CAD upstream watchlist checker.</p>
+          <h3>Hardened Laser Quote &amp; Tracker <span class="mod-tag">quote_basis.py</span></h3>
+          <p>Sourced rate provenance with automatic <code>placeholder</code> downgrades on missing frames, abnormal mass ratios (2.5x/5x), or read failures, plus invariant STEP hole signatures and SPDX upstream tracking.</p>
         </div>
       </div>
     </div>
@@ -705,9 +708,9 @@
     <div class="section-head">
       <h2 class="section-title"><span class="sec-no">03</span> Interactive Inline SVG Engineering Previews</h2>
       <div class="tab-bar" id="svg-tabs">
-        <button class="tab-btn active" data-view="aruco">ArUco Board -&gt; DXF</button>
+        <button class="tab-btn active" data-view="assy">v0.5.0 2-Part EDA Assembly</button>
+        <button class="tab-btn" data-view="aruco">ArUco Board -&gt; DXF</button>
         <button class="tab-btn" data-view="plate">Mounting Plate (M12)</button>
-        <button class="tab-btn" data-view="eda">EDA PCB Enclosure</button>
         <button class="tab-btn" data-view="kin">2D Scissor Preflight</button>
       </div>
     </div>
@@ -720,10 +723,66 @@
     </div>
   </section>
 
-  <!-- 04 Interactive Sheet-Metal & Hardened Quote Sandbox -->
+  <!-- 04 Interactive 1D Tolerance Stack-Up Sandbox (v0.5.0) -->
+  <section class="section" id="tol-sandbox">
+    <div class="section-head">
+      <h2 class="section-title"><span class="sec-no">04</span> Live 1D Tolerance Stack-Up &amp; Connector Cutout Alignment Sandbox</h2>
+      <span class="chip chip-blue">MIRRORS tolerance_stack.py + eda_assembly.py EXACTLY</span>
+    </div>
+    <div class="section-body">
+      <div class="sandbox-grid">
+        <div>
+          <div class="form-grid">
+            <div class="field">
+              <label for="tol-clr">Nominal Cutout Clearance / Side (mm)</label>
+              <input id="tol-clr" type="number" min="0.05" max="3.0" step="0.05" value="0.50">
+            </div>
+            <div class="field">
+              <label for="tol-proc">Fabrication Tolerance Preset</label>
+              <select id="tol-proc">
+                <option value="sm_std" selected>Sheet-Metal Standard (Bend +/-0.25)</option>
+                <option value="sm_tight">Sheet-Metal Tight Jig (Bend +/-0.15)</option>
+                <option value="cnc">CNC Precision Mill (Wall +/-0.08)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tol-hole">PCB Hole Fit (M3 Screw Float)</label>
+              <select id="tol-hole">
+                <option value="0.10" selected>Close Fit D3.2 (+/-0.10 mm float)</option>
+                <option value="0.20">Medium Fit D3.4 (+/-0.20 mm float)</option>
+                <option value="0.30">Loose Fit D3.6 (+/-0.30 mm float)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="tol-crit">Signoff Criterion</label>
+              <select id="tol-crit">
+                <option value="worst_case">Worst-Case (100% Interchangeable)</option>
+                <option value="modified_rss">Modified-RSS (Bender k=1.5)</option>
+                <option value="rss" selected>RSS Statistical (3-Sigma)</option>
+              </select>
+            </div>
+          </div>
+          <p style="font-size:12.5px; color:var(--ink-2); margin:12px 0 0;">
+            Simulates a real <strong>USB-C / RJ45 sidewall cutout Z-alignment loop</strong>: Cutout laser tol + Connector body tol +
+            Press-brake bend Z tol + Machined standoff height tol + FR4 PCB thickness (+/-10% of 1.6 mm) + optional screw float.
+          </p>
+        </div>
+        <div class="metrics-box">
+          <div class="metric-row"><span>Worst-Case Min / Max Gap</span><span class="val" id="tol-out-wc">-</span></div>
+          <div class="metric-row"><span>RSS (&plusmn;3&sigma;) Min / Max Gap</span><span class="val" id="tol-out-rss">-</span></div>
+          <div class="metric-row"><span>Modified-RSS (k=1.5) Min Gap</span><span class="val" id="tol-out-mrss">-</span></div>
+          <div class="metric-row"><span>Process Capability (Cpk / Yield)</span><span class="val" id="tol-out-cpk">-</span></div>
+          <div class="metric-row"><span>#1 Variance Pareto Driver</span><span class="val" id="tol-out-drv">-</span></div>
+          <div id="tol-out-notice" class="notice-box notice-pass"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 Interactive Sheet-Metal & Hardened Quote Sandbox -->
   <section class="section" id="sandbox">
     <div class="section-head">
-      <h2 class="section-title"><span class="sec-no">04</span> Live Sheet-Metal Bend &amp; Hardened Quote Guard Sandbox</h2>
+      <h2 class="section-title"><span class="sec-no">05</span> Live Sheet-Metal Bend &amp; Hardened Quote Guard Sandbox</h2>
       <span class="chip">MIRRORS sheet_metal.py + quote_basis.py EXACTLY</span>
     </div>
     <div class="section-body">
@@ -777,19 +836,20 @@
     </div>
   </section>
 
-  <!-- 05 Interactive 36-Tool MCP Explorer -->
+  <!-- 06 Interactive 38-Tool MCP Explorer -->
   <section class="section" id="mcp-tools">
     <div class="section-head">
-      <h2 class="section-title"><span class="sec-no">05</span> 36-Tool Zero-Dependency MCP Explorer</h2>
-      <span class="chip chip-blue" id="tool-count-badge">36 / 36 TOOLS</span>
+      <h2 class="section-title"><span class="sec-no">06</span> 38-Tool Zero-Dependency MCP Explorer</h2>
+      <span class="chip chip-blue" id="tool-count-badge">38 / 38 TOOLS</span>
     </div>
     <div class="section-body">
       <div class="tool-controls">
         <div class="tab-bar" id="tool-cats">
-          <button class="tab-btn active" data-cat="all">All (36)</button>
+          <button class="tab-btn active" data-cat="all">All (38)</button>
+          <button class="tab-btn" data-cat="v05">v0.5.0 New (2)</button>
           <button class="tab-btn" data-cat="com">Live COM (16)</button>
           <button class="tab-btn" data-cat="audit">Headless Audit (7)</button>
-          <button class="tab-btn" data-cat="v04">v0.4.0 New (6)</button>
+          <button class="tab-btn" data-cat="v04">v0.4.0 Suite (6)</button>
           <button class="tab-btn" data-cat="design">Design / EDA / Sheet-Metal (7)</button>
         </div>
         <input id="tool-search" class="search-input" type="search" placeholder="Filter tools (e.g. aruco, preflight, step)...">
@@ -809,12 +869,12 @@
     </div>
   </section>
 
-  <!-- 06 CLI & MCP Quickstart -->
+  <!-- 07 CLI & MCP Quickstart -->
   <section class="section" id="quickstart">
     <div class="section-head">
-      <h2 class="section-title"><span class="sec-no">06</span> CLI &amp; MCP Quickstart</h2>
+      <h2 class="section-title"><span class="sec-no">07</span> CLI &amp; MCP Quickstart</h2>
       <div class="tab-bar" id="qs-tabs">
-        <button class="tab-btn active" data-qs="cli">v0.4.0 CLI</button>
+        <button class="tab-btn active" data-qs="cli">v0.5.0 CLI</button>
         <button class="tab-btn" data-qs="mcp">MCP Config JSON</button>
         <button class="tab-btn" data-qs="test">Dev &amp; Test</button>
       </div>
@@ -828,7 +888,7 @@
   </section>
 
   <footer>
-    agent-solidworks-flow v0.4.0 · MIT License · Zero-CDN Offline Single-File Showcase · Built for SolidWorks 2020-2026 &amp; Neutral CAD
+    agent-solidworks-flow v0.5.0 · MIT License · Zero-CDN Offline Single-File Showcase · Built for SolidWorks 2020-2026 &amp; Neutral CAD
   </footer>
 </main>
 
@@ -838,6 +898,51 @@
 
   // 1. Inline SVG previews
   var SVG_VIEWS = {
+    assy: {
+      caption: "v0.5.0 End-to-End 2-Part Enclosure Assembly — Base & Lid Unfolded Flat DXFs + Sidewall I/O Cutouts + 1D WC/RSS Tolerance Stack-Up",
+      meta: "agent-sw eda-assembly ./board.json --style sheet_metal_2pc --material 5052-H32 --out-dir ./out",
+      svg: '<svg viewBox="0 0 960 360" xmlns="http://www.w3.org/2000/svg">' +
+        '<rect x="16" y="16" width="296" height="328" fill="#ffffff" stroke="#cbd5e1"/>' +
+        '<rect x="16" y="16" width="296" height="24" fill="#f1f5f9" stroke="#cbd5e1"/>' +
+        '<text x="26" y="32" font-family="monospace" font-size="10.5" fill="#1d4ed8" font-weight="700">BASE TRAY · UNFOLDED FLAT DXF</text>' +
+        '<rect x="52" y="112" width="224" height="126" fill="#eff6ff" stroke="#0f4c81" stroke-width="1.6"/>' +
+        '<rect x="92" y="72" width="144" height="206" fill="#eff6ff" stroke="#0f4c81" stroke-width="1.6"/>' +
+        '<rect x="92" y="112" width="144" height="126" fill="#f8fafc" stroke="#b45309" stroke-dasharray="4,3"/>' +
+        '<circle cx="108" cy="128" r="4" fill="#fff" stroke="#b91c1c" stroke-width="1.4"/><circle cx="220" cy="128" r="4" fill="#fff" stroke="#b91c1c" stroke-width="1.4"/>' +
+        '<circle cx="108" cy="222" r="4" fill="#fff" stroke="#b91c1c" stroke-width="1.4"/><circle cx="220" cy="222" r="4" fill="#fff" stroke="#b91c1c" stroke-width="1.4"/>' +
+        '<rect x="60" y="160" width="22" height="30" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>' +
+        '<rect x="148" y="246" width="38" height="22" fill="#fef3c7" stroke="#b45309" stroke-width="1.3"/>' +
+        '<text x="164" y="302" text-anchor="middle" font-family="monospace" font-size="10" fill="#334155">5052-H32 t=1.5 · K=0.40 · 4x Bend Lines</text>' +
+        '<text x="164" y="320" text-anchor="middle" font-family="monospace" font-size="10" fill="#15803d" font-weight="700">USB-C &amp; RJ45 Projected to Bent Flaps</text>' +
+        '<rect x="332" y="16" width="296" height="328" fill="#ffffff" stroke="#cbd5e1"/>' +
+        '<rect x="332" y="16" width="296" height="24" fill="#f1f5f9" stroke="#cbd5e1"/>' +
+        '<text x="342" y="32" font-family="monospace" font-size="10.5" fill="#1d4ed8" font-weight="700">MATCHED 2-PART Z-STACK SECTION</text>' +
+        '<rect x="366" y="110" width="228" height="14" fill="#94a3b8" stroke="#0f172a"/>' +
+        '<rect x="366" y="124" width="12" height="44" fill="#94a3b8" stroke="#0f172a"/>' +
+        '<rect x="582" y="124" width="12" height="44" fill="#94a3b8" stroke="#0f172a"/>' +
+        '<rect x="384" y="128" width="192" height="130" fill="#dbeafe" stroke="#0f4c81" stroke-width="1.6"/>' +
+        '<rect x="396" y="128" width="168" height="118" fill="#ffffff" stroke="#475569"/>' +
+        '<rect x="444" y="150" width="72" height="50" fill="#fef3c7" stroke="#b45309" stroke-dasharray="3,2"/>' +
+        '<text x="480" y="179" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#b45309" font-weight="700">CAP 14mm</text>' +
+        '<rect x="406" y="200" width="148" height="12" fill="#16a34a" stroke="#14532d"/>' +
+        '<rect x="418" y="212" width="12" height="34" fill="#cbd5e1" stroke="#334155"/>' +
+        '<rect x="530" y="212" width="12" height="34" fill="#cbd5e1" stroke="#334155"/>' +
+        '<text x="480" y="284" text-anchor="middle" font-family="monospace" font-size="10" fill="#0f172a">Lid Fit Gap = 0.55 mm/side | 4x M3 Mates</text>' +
+        '<text x="480" y="302" text-anchor="middle" font-family="monospace" font-size="10" fill="#15803d" font-weight="700">PCB&lt;-&gt;Base &amp; Base&lt;-&gt;Lid Concentricity OK</text>' +
+        '<rect x="648" y="16" width="296" height="328" fill="#f8fafc" stroke="#cbd5e1"/>' +
+        '<rect x="648" y="16" width="296" height="24" fill="#0f172a"/>' +
+        '<text x="658" y="32" font-family="monospace" font-size="10.5" fill="#ffffff" font-weight="700">1D TOLERANCE STACK-UP (WC / RSS)</text>' +
+        '<line x1="734" y1="54" x2="734" y2="262" stroke="#b91c1c" stroke-dasharray="4,3" stroke-width="1.3"/>' +
+        '<text x="734" y="274" text-anchor="middle" font-family="monospace" font-size="9" fill="#b91c1c" font-weight="700">0.0 CLASH</text>' +
+        '<text x="660" y="82" font-family="monospace" font-size="9.5" fill="#0f172a">Z-TOP</text><rect x="780" y="70" width="110" height="14" fill="#bfdbfe" stroke="#1d4ed8"/><rect x="808" y="73" width="54" height="8" fill="#1d4ed8"/>' +
+        '<text x="660" y="120" font-family="monospace" font-size="9.5" fill="#0f172a">Z-BOT</text><rect x="772" y="108" width="90" height="14" fill="#bfdbfe" stroke="#1d4ed8"/><rect x="794" y="111" width="46" height="8" fill="#1d4ed8"/>' +
+        '<text x="660" y="158" font-family="monospace" font-size="9.5" fill="#0f172a">XY-WALL</text><rect x="760" y="146" width="120" height="14" fill="#bfdbfe" stroke="#1d4ed8"/><rect x="790" y="149" width="60" height="8" fill="#1d4ed8"/>' +
+        '<text x="660" y="196" font-family="monospace" font-size="9.5" fill="#0f172a">USB-Z</text><rect x="716" y="184" width="96" height="14" fill="#fecaca" stroke="#b91c1c"/><rect x="742" y="187" width="44" height="8" fill="#0f766e"/>' +
+        '<text x="660" y="234" font-family="monospace" font-size="9.5" fill="#0f172a">ETH-Z</text><rect x="752" y="222" width="96" height="14" fill="#bfdbfe" stroke="#1d4ed8"/><rect x="776" y="225" width="48" height="8" fill="#1d4ed8"/>' +
+        '<text x="796" y="302" text-anchor="middle" font-family="monospace" font-size="10" fill="#15803d" font-weight="700">6/6 CLOSED-LOOP GATES: PASS (RSS)</text>' +
+        '<text x="796" y="320" text-anchor="middle" font-family="monospace" font-size="9.5" fill="#475569">Flags WC Interference Before Prototype</text>' +
+        '</svg>'
+    },
     aruco: {
       caption: "ArUco DICT_4X4_50 A4 Board (Pure-Stdlib SVG) -> 8x8 DLT Homography -> 1:1 mm CUT_OUTER / CUT_HOLES DXF",
       meta: "agent-sw aruco-dxf board --paper a4 --out-dir ./out",
@@ -978,7 +1083,84 @@
     btn.classList.add("active");
     renderSvg(btn.getAttribute("data-view"));
   });
-  renderSvg("aruco");
+  renderSvg("assy");
+
+  // 1b. Live 1D Tolerance Stack-Up Sandbox (v0.5.0)
+  function erfApprox(x) {
+    var sign = x < 0 ? -1 : 1;
+    x = Math.abs(x);
+    var t = 1.0 / (1.0 + 0.3275911 * x);
+    var y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return sign * y;
+  }
+  function normCdf(z) { return 0.5 * (1.0 + erfApprox(z / Math.SQRT2)); }
+
+  function recalcTolerance() {
+    var clr = Math.max(0.05, parseFloat(document.getElementById("tol-clr").value) || 0.5);
+    var preset = document.getElementById("tol-proc").value;
+    var holeFloat = parseFloat(document.getElementById("tol-hole").value) || 0.10;
+    var crit = document.getElementById("tol-crit").value;
+
+    var bendTol = preset === "cnc" ? 0.08 : (preset === "sm_tight" ? 0.15 : 0.25);
+    var laserTol = preset === "cnc" ? 0.05 : (preset === "sm_tight" ? 0.08 : 0.15);
+    var standoffTol = preset === "cnc" ? 0.05 : (preset === "sm_tight" ? 0.05 : 0.10);
+    var pcbTol = preset === "cnc" ? 0.128 : 0.16;
+    var connTol = preset === "cnc" ? 0.12 : 0.15;
+
+    var items = [
+      ["Sidewall Bend Z-Position", bendTol],
+      ["PCB Thickness (+/-10% FR4)", pcbTol],
+      ["Cutout Laser Position", laserTol],
+      ["Connector Body Height", connTol],
+      ["PCB Standoff Height", standoffTol],
+      ["Fastener-Hole Lateral Coupling", holeFloat * 0.5]
+    ];
+    var wc = 0, vSum = 0, topName = "", topVar = -1;
+    items.forEach(function (it) {
+      wc += it[1];
+      var s = it[1] / 3.0;
+      var v = s * s;
+      vSum += v;
+      if (v > topVar) { topVar = v; topName = it[0]; }
+    });
+    var sigma = Math.sqrt(vSum);
+    var rss = 3.0 * sigma;
+    var mrss = Math.min(1.5 * rss, wc);
+    var wcMin = clr - wc, wcMax = clr + wc;
+    var rssMin = clr - rss, rssMax = clr + rss;
+    var mrssMin = clr - mrss;
+    var zLow = sigma > 1e-9 ? clr / sigma : 99;
+    var cpk = zLow / 3.0;
+    var ppm = normCdf(-zLow) * 1e6;
+    var yld = (1.0 - normCdf(-zLow)) * 100.0;
+    var drvShare = vSum > 0 ? (topVar / vSum) * 100.0 : 0;
+
+    document.getElementById("tol-out-wc").textContent = wcMin.toFixed(3) + " .. +" + wcMax.toFixed(3) + " mm";
+    document.getElementById("tol-out-rss").textContent = rssMin.toFixed(3) + " .. +" + rssMax.toFixed(3) + " mm";
+    document.getElementById("tol-out-mrss").textContent = mrssMin.toFixed(3) + " mm (half-band +/-" + mrss.toFixed(3) + ")";
+    document.getElementById("tol-out-cpk").textContent = "Cpk " + cpk.toFixed(2) + " | " + yld.toFixed(3) + "% (" + Math.round(ppm) + " ppm)";
+    document.getElementById("tol-out-drv").textContent = topName + " (" + drvShare.toFixed(1) + "% var)";
+
+    var activeMin = crit === "worst_case" ? wcMin : (crit === "modified_rss" ? mrssMin : rssMin);
+    var notice = document.getElementById("tol-out-notice");
+    if (activeMin >= 0 && wcMin >= 0) {
+      notice.className = "notice-box notice-pass";
+      notice.textContent = "PASS ALL MODES: Clears 0.0 mm interference threshold under Worst-Case, Modified-RSS, and 3-sigma RSS.";
+    } else if (activeMin >= 0) {
+      notice.className = "notice-box notice-warn";
+      notice.textContent = "PASS (" + crit.toUpperCase() + ", margin +" + activeMin.toFixed(3) + " mm), but Worst-Case clashes by " +
+        Math.abs(wcMin).toFixed(3) + " mm — enlarge cutout clearance to >= " + (clr + Math.abs(wcMin)).toFixed(2) + " mm for 100% WC safety.";
+    } else {
+      notice.className = "notice-box notice-fail";
+      notice.textContent = "TOLERANCE OVERFLOW (" + crit.toUpperCase() + "): Interference of " + activeMin.toFixed(3) +
+        " mm! Increase cutout clearance by >= " + Math.abs(activeMin).toFixed(3) + " mm or tighten " + topName + ".";
+    }
+  }
+  ["tol-clr", "tol-proc", "tol-hole", "tol-crit"].forEach(function (id) {
+    document.getElementById(id).addEventListener("input", recalcTolerance);
+    document.getElementById(id).addEventListener("change", recalcTolerance);
+  });
+  recalcTolerance();
 
   // 2. Live Sheet-Metal + Hardened Quote Guard Sandbox
   var MATS = {
@@ -1054,8 +1236,10 @@
   });
   recalcSandbox();
 
-  // 3. 36-Tool MCP Catalog
+  // 3. 38-Tool MCP Catalog
   var TOOLS = [
+    ["sw_compile_eda_assembly", "v05", "End-to-end EDA-to-2-part-enclosure assembly compiler (Base + Lid + flat DXFs + CadQuery + VBA + BOM + 6-gate signoff dossier)"],
+    ["sw_tolerance_stack", "v05", "1D Worst-Case, RSS (3-sigma), and Modified-RSS (Bender) tolerance stack-up with asymmetric mean shift, Cpk/PPM & variance Pareto"],
     ["sw_detect_env", "com", "Detect SolidWorks 2020-2026 installs, COM ProgIDs, pywin32, and headless capabilities"],
     ["sw_connect", "com", "Connect to live SolidWorks STA COM session or deterministic mock CAD simulator"],
     ["sw_set_policy", "com", "Configure AgentPolicyEngine trust tier and protected directories"],
@@ -1103,7 +1287,7 @@
       return t[0].toLowerCase().indexOf(q) !== -1 || t[2].toLowerCase().indexOf(q) !== -1;
     });
     document.getElementById("tool-count-badge").textContent = rows.length + " / " + TOOLS.length + " TOOLS";
-    var labels = { com: "STA COM", audit: "Headless Audit", design: "Design / EDA", v04: "v0.4.0 New" };
+    var labels = { v05: "v0.5.0 New", com: "STA COM", audit: "Headless Audit", design: "Design / EDA", v04: "v0.4.0 Suite" };
     document.getElementById("tool-tbody").innerHTML = rows.map(function (t) {
       return '<tr><td class="tool-name">' + t[0] + '</td><td><span class="cat-badge">' + labels[t[1]] + '</span></td><td>' + t[2] + '</td></tr>';
     }).join("");
@@ -1122,26 +1306,21 @@
   // 4. Quickstart tabs + clipboard copy
   var QS = {
     cli: [
-      "# 1. Generate 1:1 mm ArUco A4 calibration board (pure stdlib SVG + optional PNG/PDF)",
+      "# 1. End-to-end EDA -> Matched 2-Part Enclosure Assembly (Base + Lid + Flat DXFs + BOM + 6-Gate Dossier)",
+      "uv run agent-sw eda-assembly ./board.json --assembly-name ctrl_box_v1 --style sheet_metal_2pc --material 5052-H32 --thickness-mm 1.5 --criterion rss --out-dir ./out/ctrl_assy",
+      "",
+      "# 2. Standalone 1D Worst-Case / RSS / Modified-RSS Tolerance Stack-Up + HTML+SVG Report",
+      "uv run agent-sw tolerance-stack ./tolerance_loops.json --criterion worst_case --out-html ./out/tol_report.html",
+      "",
+      "# 3. ArUco 1:1 mm A4 calibration board & contour-to-DXF + reverse-engineering survey",
       "uv run agent-sw aruco-dxf board --paper a4 --out-dir ./out/aruco",
-      "uv run agent-sw aruco-dxf from-json ./contours.json --out-dxf ./out/part.dxf",
+      "uv run agent-sw survey init ./survey_job && uv run agent-sw survey check-table ./survey_job/dimensions.csv",
       "",
-      "# 2. Reverse-engineering survey workspace, measurement import & independent STEP check",
-      "uv run agent-sw survey init ./survey_job",
-      "uv run agent-sw survey check-table ./survey_job/dimensions.csv",
-      "uv run agent-sw survey import-form ./round1_form.csv ./survey_job/dimensions.csv --apply",
-      "uv run agent-sw survey verify-step ./part.step ./survey_job/dimensions.csv ./checklist.csv",
-      "",
-      "# 3. Pre-modeling kinematic/feature preflight & drawing PDF freshness verification",
+      "# 4. Pre-modeling kinematic preflight, freshness gate & hardened laser quote",
       "uv run agent-sw preflight ./preflight_spec.json",
-      "uv run agent-sw freshness-check ./out/part.step ./out/part.pdf --save-manifest ./out/manifest.json",
-      "uv run agent-sw drawing-verify ./out/part.pdf --require-token PART-101 --forbid-token APPROVED",
+      "uv run agent-sw laser-quote ./out/ctrl_assy/ctrl_box_v1_base_flat.dxf --material 5052-H32 --thickness-mm 1.5 --rate-sheet ./rates.json",
       "",
-      "# 4. Hardened laser quote with sourced rate sheet + open-source upstream watchlist audit",
-      "uv run agent-sw laser-quote ./out/part.dxf --material Q355B --thickness-mm 3 --rate-sheet ./rates.json",
-      "uv run agent-sw upstream-check",
-      "",
-      "# 5. Launch 36-tool zero-dependency stdio MCP server (mock or live Windows SolidWorks)",
+      "# 5. Launch 38-tool zero-dependency stdio MCP server (mock or live Windows SolidWorks)",
       "uv run agent-sw mcp --mode mock"
     ].join("\n"),
     mcp: JSON.stringify({

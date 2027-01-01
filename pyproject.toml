@@ -1,7 +1,7 @@
 [project]
 name = "agent-solidworks-flow"
-version = "0.4.0"
-description = "Unified AI Agent CLI & 36-tool zero-dependency MCP platform for SolidWorks 2020-2026: STA COM with AddToDB snap-guard & No-Fake-Success rollback, ArUco photo-to-DXF, survey modeling validation, preflight kinematics, drawing PDF freshness verification, hardened laser quoting, EDA enclosure bridge, and zero-CDN HTML+SVG reports."
+version = "0.5.0"
+description = "Unified AI Agent CLI & 38-tool zero-dependency MCP platform for SolidWorks 2020-2026: end-to-end EDA-to-2-part-enclosure assembly compiler, 1D Worst-Case/RSS/Modified-RSS tolerance stack-up engine, STA COM with AddToDB snap-guard & No-Fake-Success rollback, ArUco photo-to-DXF, survey validation, preflight kinematics, drawing PDF freshness, hardened laser quoting, and zero-CDN HTML+SVG signoff dossiers."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
